@@ -11,6 +11,7 @@ Drizzle 表结构定义位于 `src/worker/schema.ts`。当前 D1 结构由 `migr
 5. `0004_query_indexes.sql` 补充分类直属分页覆盖索引 `bookmarks_category_status_created_idx` 与回收站规范化 URL 部分索引 `bookmarks_url_normalized_deleted_idx`。
 6. `0005_bookmark_sort_order.sql` 为 `bookmarks` 新增 `sort_order` 列（按 `category_id` 分组、以 `created_at ASC, id ASC` 为现有记录回填序号），并安装覆盖索引 `bookmarks_category_status_sort_idx`。
 7. `0006_common_category_and_scoped_url.sql` 将全局 URL 唯一索引替换为按分类与未分类分别去重的两个部分唯一索引；为 `categories` 新增 `system_key` 列与唯一索引、接管或创建默认置顶的内置「常用」一级分类（`system_key = 'common'`），将原活动置顶书签按有效私有权限保护复制入内置「常用」，并安装防止删除或降级的保护触发器；保留弃用列 `bookmarks.is_pinned` 以兼容滚动发布。
+8. `0007_perf_indexes.sql` 移除被复合前缀覆盖的冗余索引 `bookmarks_category_idx`，新增后台全量分页索引 `bookmarks_created_id_idx`、活跃分类可见性排序部分索引 `bookmarks_active_category_vis_sort_idx`、活跃公开列表索引 `bookmarks_active_vis_created_idx` 及分类可见性父子索引 `categories_visibility_parent_idx`。
 
 `categories.parent_id` 建立最多两层的树形层级；每个书签最多属于一个分类。书签与标签通过 `bookmark_tags` 多对多关联。删除书签是软删除，永久删除会移除记录；活动、归档和回收站状态由 `archived_at`、`deleted_at` 表示。
 

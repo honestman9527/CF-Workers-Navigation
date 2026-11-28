@@ -149,3 +149,29 @@ export type PublicSettings = Pick<
   Settings,
   'searchEngines' | 'defaultEngineId' | 'backgroundImageUrl' | 'backgroundImageEnabled'
 >;
+
+export type BootstrapOptions = {
+  category?: string;
+  q?: string;
+  tag?: string;
+  untagged?: boolean;
+  mode?: 'site' | 'web';
+};
+
+export type BootstrapFeedEntry = {
+  category?: string;
+  categoryOnly?: boolean;
+  tag?: string;
+  untagged?: boolean;
+  query?: string;
+  page: BookmarkPage;
+};
+
+export type BootstrapPayload = {
+  authed: boolean;
+  settings: PublicSettings;
+  categories: Category[];
+  tags: Tag[];
+  initialFeeds: BootstrapFeedEntry[];
+  visibilityDefaults?: Pick<Settings, 'defaultCategoryVisibility' | 'defaultBookmarkVisibility'>;
+};

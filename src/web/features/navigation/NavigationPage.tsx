@@ -1,6 +1,7 @@
 import type { Bookmark, BookmarkInput } from '@shared/api/types';
 
 import { Link, useNavigate } from '@tanstack/react-router';
+import { useAtomValue, useSetAtom } from 'jotai';
 import {
   ArrowRight,
   Command,
@@ -30,6 +31,7 @@ import { runViewTransition } from '@/lib/viewTransition';
 import { api } from '@nav/api/client';
 import { useAuthContext } from '@nav/features/auth/useAuthContext';
 import { useBookmarkMutations } from '@nav/features/bookmarks/useBookmarkMutations';
+import { bootstrapSnapshotAtom } from '@nav/features/bootstrap/store';
 import { buildCategoryTree, descendantTotals } from '@nav/features/categories/tree';
 import { BrandIcon } from '@nav/features/layout/BrandIcon';
 import { useApiData } from '@nav/hooks/useApiData';
@@ -50,9 +52,7 @@ import { createBookmarkFeedCache } from './bookmarkFeedCache';
 import { BookmarkSection, type BookmarkActions } from './BookmarkSection';
 import { CategoryGroups } from './CategoryGroups';
 import { CategoryNavTree } from './CategoryNavTree';
-import { CommandPalette } from './CommandPalette';
 import { FrontButton } from './controls';
-import { FrontCategoryDrawer } from './FrontCategoryDrawer';
 import { FrontDialog } from './FrontDialog';
 import { FrontTagFilterBar } from './FrontTagFilterBar';
 import { FrontTooltip, FrontTooltipProvider } from './FrontTooltip';
@@ -61,8 +61,17 @@ import { type SearchMode } from './search';
 import { useBookmarkFeed } from './useBookmarkFeed';
 import { useCategoryBrowse } from './useCategoryBrowse';
 
+const loadFrontBookmarkEditor = () => import('./FrontBookmarkEditor');
 const FrontBookmarkEditor = lazy(() =>
-  import('./FrontBookmarkEditor').then((module) => ({ default: module.FrontBookmarkEditor })),
+  loadFrontBookmarkEditor().then((module) => ({ default: module.FrontBookmarkEditor })),
+);
+const loadCommandPalette = () => import('./CommandPalette');
+const CommandPalette = lazy(() =>
+  loadCommandPalette().then((module) => ({ default: module.CommandPalette })),
+);
+const loadFrontCategoryDrawer = () => import('./FrontCategoryDrawer');
+const FrontCategoryDrawer = lazy(() =>
+  loadFrontCategoryDrawer().then((module) => ({ default: module.FrontCategoryDrawer })),
 );
 const openLink = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
 
@@ -88,11 +97,40 @@ function NavigationSurface() {
     setSidebarOpen((prev) => !prev);
   }, [setSidebarOpen]);
   const navigate = useNavigate();
+  const bootstrap = useAtomValue(bootstrapSnapshotAtom);
+  const setBootstrapSnapshot = useSetAtom(bootstrapSnapshotAtom);
+  const activeBootstrap = bootstrap && bootstrap.authed === auth.authed ? bootstrap : null;
   const [composing, setComposing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMounted, setDrawerMounted] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [commandMounted, setCommandMounted] = useState(false);
   const [version, setVersion] = useState(0);
-  const [feedCache] = useState(createBookmarkFeedCache);
+  const [feedCache] = useState(() => {
+    const cache = createBookmarkFeedCache();
+    if (activeBootstrap) {
+      for (const entry of activeBootstrap.initialFeeds) {
+        const key = JSON.stringify([
+          entry.category,
+          entry.tag,
+          entry.untagged,
+          entry.query ?? '',
+          0,
+          entry.categoryOnly,
+        ]);
+        cache.snapshots.set(key, {
+          key,
+          items: entry.page.items,
+          nextCursor: entry.page.nextCursor,
+          loading: false,
+          loadingMore: false,
+          loaded: true,
+          error: null,
+        });
+      }
+    }
+    return cache;
+  });
   const [editor, setEditor] = useState<Bookmark | 'new' | null>(null);
   const [pendingTrash, setPendingTrash] = useState<Bookmark | null>(null);
   const [notice, setNotice] = useState('');
@@ -107,6 +145,29 @@ function NavigationSurface() {
       alive.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (!activeBootstrap) return;
+    const timer = window.setTimeout(() => setBootstrapSnapshot(null), 1000);
+    return () => window.clearTimeout(timer);
+  }, [activeBootstrap, setBootstrapSnapshot]);
+  useEffect(() => {
+    if (!auth.authed) return;
+    const preload = () => {
+      void loadFrontBookmarkEditor();
+    };
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload);
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(preload, 300);
+    return () => window.clearTimeout(id);
+  }, [auth.authed]);
+  useEffect(() => {
+    if (drawerOpen) setDrawerMounted(true);
+  }, [drawerOpen]);
+  useEffect(() => {
+    if (commandOpen) setCommandMounted(true);
+  }, [commandOpen]);
 
   const logout = useCallback(async () => {
     if (logoutPending.current) return;
@@ -133,8 +194,14 @@ function NavigationSurface() {
   useBackground(settings, bgOverlayOpacity);
   const loadCategories = useCallback((signal: AbortSignal) => api.getCategories(signal), []);
   const loadTags = useCallback((signal: AbortSignal) => api.getTags(signal), []);
-  const categories = useApiData(loadCategories, { onUnauthorized: unauthorized });
-  const tags = useApiData(loadTags, { onUnauthorized: unauthorized });
+  const categories = useApiData(loadCategories, {
+    initialData: activeBootstrap?.categories,
+    onUnauthorized: unauthorized,
+  });
+  const tags = useApiData(loadTags, {
+    initialData: activeBootstrap?.tags,
+    onUnauthorized: unauthorized,
+  });
   const roots = useMemo(() => buildCategoryTree(categories.data ?? []), [categories.data]);
   const totals = useMemo(() => descendantTotals(categories.data ?? []), [categories.data]);
   const browse = useCategoryBrowse(roots, Boolean(categories.data));
@@ -271,6 +338,7 @@ function NavigationSurface() {
 
   const mutations = useBookmarkMutations({
     onContentChange(change) {
+      setBootstrapSnapshot(null);
       if (change.kind === 'created' || change.kind === 'updated') {
         feedCache.apply(change.bookmark);
         setVersion((value) => value + 1);
@@ -350,15 +418,17 @@ function NavigationSurface() {
   }
 
   const goLogin = useCallback(() => {
+    setBootstrapSnapshot(null);
     void navigate({
       to: '/login',
       search: { redirect: window.location.pathname + window.location.search },
       viewTransition: true,
     });
-  }, [navigate]);
+  }, [navigate, setBootstrapSnapshot]);
   const goAdmin = useCallback(() => {
+    setBootstrapSnapshot(null);
     void navigate({ to: '/admin', viewTransition: true });
-  }, [navigate]);
+  }, [navigate, setBootstrapSnapshot]);
 
   return (
     <div
@@ -378,6 +448,8 @@ function NavigationSurface() {
           <FrontButton
             aria-label="打开分类导航"
             aria-expanded={drawerOpen}
+            onPointerEnter={() => void loadFrontCategoryDrawer()}
+            onFocus={() => void loadFrontCategoryDrawer()}
             onClick={() => setDrawerOpen(true)}
             className="size-11 p-0"
           >
@@ -401,6 +473,8 @@ function NavigationSurface() {
           <FrontButton
             aria-label="打开命令面板"
             title="命令面板 (Cmd/Ctrl + K)"
+            onPointerEnter={() => void loadCommandPalette()}
+            onFocus={() => void loadCommandPalette()}
             onClick={() => setCommandOpen(true)}
             className="size-10 p-0"
           >
@@ -409,6 +483,8 @@ function NavigationSurface() {
           {auth.authed ? (
             <FrontButton
               tone="subtle"
+              onPointerEnter={() => void loadFrontBookmarkEditor()}
+              onFocus={() => void loadFrontBookmarkEditor()}
               onClick={() => setEditor('new')}
               className="size-10 min-h-10 p-0 text-primary sm:w-auto sm:px-3"
             >
@@ -515,6 +591,8 @@ function NavigationSurface() {
             {sidebarOpen ? (
               <button
                 type="button"
+                onPointerEnter={() => void loadCommandPalette()}
+                onFocus={() => void loadCommandPalette()}
                 onClick={() => setCommandOpen(true)}
                 aria-label="打开命令面板"
                 className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 text-xs text-muted-foreground shadow-2xs transition-colors hover:border-border-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45"
@@ -531,6 +609,8 @@ function NavigationSurface() {
               <FrontTooltip content="命令面板 (⌘K / Ctrl+K)">
                 <FrontButton
                   tone="subtle"
+                  onPointerEnter={() => void loadCommandPalette()}
+                  onFocus={() => void loadCommandPalette()}
                   onClick={() => setCommandOpen(true)}
                   aria-label="打开命令面板"
                   className="size-11 rounded-xl p-0"
@@ -722,6 +802,8 @@ function NavigationSurface() {
               {auth.authed ? (
                 <FrontButton
                   tone="primary"
+                  onPointerEnter={() => void loadFrontBookmarkEditor()}
+                  onFocus={() => void loadFrontBookmarkEditor()}
                   onClick={() => setEditor('new')}
                   className="hidden min-h-10 px-4 lg:inline-flex"
                 >
@@ -978,57 +1060,65 @@ function NavigationSurface() {
       </div>
 
       {/* 移动端 / 平板端左侧分类抽屉 */}
-      <FrontCategoryDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        roots={roots}
-        totals={totals}
-        activeRoot={browse.activeRoot}
-        defaultRootSlug={browse.defaultRoot?.slug}
-        selectedCategory={search.category}
-        searching={searching}
-        onSelectCategory={selectCategory}
-        theme={theme}
-        resolvedTheme={effectiveResolvedTheme}
-        setTheme={setTheme}
-        palette={palette}
-        setPalette={setPalette}
-        authed={auth.authed}
-        loggingOut={loggingOut}
-        onAdmin={goAdmin}
-        onLogin={goLogin}
-        onLogout={() => void logout()}
-      />
+      {drawerMounted ? (
+        <Suspense fallback={null}>
+          <FrontCategoryDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            roots={roots}
+            totals={totals}
+            activeRoot={browse.activeRoot}
+            defaultRootSlug={browse.defaultRoot?.slug}
+            selectedCategory={search.category}
+            searching={searching}
+            onSelectCategory={selectCategory}
+            theme={theme}
+            resolvedTheme={effectiveResolvedTheme}
+            setTheme={setTheme}
+            palette={palette}
+            setPalette={setPalette}
+            authed={auth.authed}
+            loggingOut={loggingOut}
+            onAdmin={goAdmin}
+            onLogin={goLogin}
+            onLogout={() => void logout()}
+          />
+        </Suspense>
+      ) : null}
 
       {/* 全局命令面板（Cmd/Ctrl + K） */}
-      <CommandPalette
-        open={commandOpen}
-        onOpenChange={setCommandOpen}
-        roots={roots}
-        totals={totals}
-        defaultRootSlug={browse.defaultRoot?.slug}
-        tags={tags.data ?? []}
-        activeTag={search.tag}
-        activeUntagged={search.untagged}
-        recentBookmarks={recentBookmarks}
-        theme={theme}
-        resolvedTheme={effectiveResolvedTheme}
-        setTheme={setTheme}
-        palette={palette}
-        setPalette={setPalette}
-        density={density}
-        setDensity={setDensity}
-        authed={auth.authed}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={toggleSidebar}
-        onSelectCategory={selectCategory}
-        onSelectTag={selectTagFilter}
-        onOpenBookmark={openLink}
-        onCreateBookmark={() => setEditor('new')}
-        onAdmin={goAdmin}
-        onLogin={goLogin}
-        onUnauthorized={unauthorized}
-      />
+      {commandMounted ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandOpen}
+            onOpenChange={setCommandOpen}
+            roots={roots}
+            totals={totals}
+            defaultRootSlug={browse.defaultRoot?.slug}
+            tags={tags.data ?? []}
+            activeTag={search.tag}
+            activeUntagged={search.untagged}
+            recentBookmarks={recentBookmarks}
+            theme={theme}
+            resolvedTheme={effectiveResolvedTheme}
+            setTheme={setTheme}
+            palette={palette}
+            setPalette={setPalette}
+            density={density}
+            setDensity={setDensity}
+            authed={auth.authed}
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={toggleSidebar}
+            onSelectCategory={selectCategory}
+            onSelectTag={selectTagFilter}
+            onOpenBookmark={openLink}
+            onCreateBookmark={() => setEditor('new')}
+            onAdmin={goAdmin}
+            onLogin={goLogin}
+            onUnauthorized={unauthorized}
+          />
+        </Suspense>
+      ) : null}
 
       {notice ? (
         <div

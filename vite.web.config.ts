@@ -66,6 +66,21 @@ export default defineConfig({
         entryFileNames: 'assets/[name]-[hash].js',
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash].[ext]',
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            return 'vendor-react';
+          }
+          if (id.includes('@tanstack/react-router')) {
+            return 'vendor-router';
+          }
+          if (id.includes('@base-ui/react')) {
+            return 'vendor-base-ui';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
+          }
+        },
       },
     },
   },

@@ -1,5 +1,6 @@
 import type { Settings } from '@shared/api/types';
 
+import { PALETTE_STORAGE_KEY, THEME_STORAGE_KEY, VIEW_DENSITY_STORAGE_KEY } from '@shared';
 import { createStore, Provider } from 'jotai';
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
@@ -8,7 +9,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@nav/api/client';
 import { SettingsTab } from '@nav/features/admin/SettingsTab';
-import { settingsStateAtom } from '@nav/features/settings/store';
+import {
+  paletteAtom,
+  settingsStateAtom,
+  themeAtom,
+  viewDensityAtom,
+} from '@nav/features/settings/store';
 
 vi.mock('@nav/api/client', () => ({
   api: { getSettings: vi.fn(), updateSettings: vi.fn() },
@@ -50,6 +56,10 @@ async function change(id: string, value: string) {
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.clearAllMocks();
+  localStorage.clear();
+  document.documentElement.classList.remove('dark', 'light');
+  delete document.documentElement.dataset.palette;
+  document.documentElement.style.removeProperty('--bg-overlay-opacity');
   vi.mocked(api.getSettings).mockResolvedValue(saved);
   container = document.createElement('div');
   document.body.append(container);
@@ -144,4 +154,56 @@ it('默认权限参与设置草稿和保存，且不进入公开缓存', async (
     expect.objectContaining({ defaultBookmarkVisibility: 'private' }),
   );
   expect(store.get(settingsStateAtom).settings).not.toHaveProperty('defaultBookmarkVisibility');
+});
+
+it('本机外观偏好支持实时预览、撤销或卸载回滚，仅保存本机修改时不请求服务端', async () => {
+  await render();
+  expect(container.textContent).toContain('所有修改已保存');
+
+  // 修改外观模式与主题色：仅实时预览 DOM，不提前写存储
+  await click('深色');
+  await click('翡翠森语');
+  await click('紧凑网格');
+  expect(document.documentElement.classList.contains('dark')).toBe(true);
+  expect(document.documentElement.dataset.palette).toBe('emerald');
+  expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+  expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBeNull();
+  expect(container.textContent).toContain('有未保存修改');
+
+  // 撤销修改：回滚 DOM
+  await click('撤销修改');
+  expect(document.documentElement.classList.contains('dark')).toBe(false);
+  expect(document.documentElement.dataset.palette).toBe('indigo');
+  expect(container.textContent).toContain('所有修改已保存');
+
+  // 仅保存本机修改：不调用 api.updateSettings，提交后持久化到 store 与 localStorage
+  await click('深色');
+  await click('翡翠森语');
+  await click('紧凑网格');
+  await click('保存设置');
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  expect(store.get(themeAtom)).toBe('dark');
+  expect(store.get(paletteAtom)).toBe('emerald');
+  expect(store.get(viewDensityAtom)).toBe('compact');
+  expect(localStorage.getItem(VIEW_DENSITY_STORAGE_KEY)).toBe('compact');
+
+  // 未保存离开卸载时自动回滚 DOM 预览
+  await click('浅色');
+  await click('暖珀微光');
+  expect(document.documentElement.classList.contains('light')).toBe(true);
+  expect(document.documentElement.dataset.palette).toBe('amber');
+  await act(() => root.unmount());
+  expect(document.documentElement.classList.contains('dark')).toBe(true);
+  expect(document.documentElement.dataset.palette).toBe('emerald');
+});
+
+it('同时修改服务端与本机偏好且服务端保存失败时，不提前持久化本机偏好', async () => {
+  await render();
+  await change('background-url', 'https://example.com/bg.jpg');
+  await click('翡翠森语');
+  vi.mocked(api.updateSettings).mockRejectedValueOnce(new Error('保存失败'));
+  await click('保存设置');
+  expect(container.textContent).toContain('保存失败');
+  expect(store.get(paletteAtom)).toBe('indigo');
+  expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBeNull();
 });

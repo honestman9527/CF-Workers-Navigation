@@ -356,6 +356,7 @@ export function FeedContent({
                     <ImageWithFallback
                       src={bookmark.iconUrl}
                       loading={index < 8 ? 'eager' : 'lazy'}
+                      fetchPriority={index < 8 ? 'low' : undefined}
                       width={compact ? 20 : 24}
                       height={compact ? 20 : 24}
                       className={cn('rounded-md object-contain', compact ? 'size-5' : 'size-6')}

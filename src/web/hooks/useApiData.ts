@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '@nav/api/client';
 
-type UseApiDataOptions = {
+type UseApiDataOptions<T = unknown> = {
+  /** 可选首屏水合初始值；提供时跳过首次挂载请求，refresh() 仍照常请求。 */
+  initialData?: T | null;
   /** 401 处理（通常是登出）。 */
   onUnauthorized?: () => void;
   /** 非 401 错误的额外处理；缺省时错误文案落在返回的 error 字段。 */
@@ -16,12 +18,14 @@ type UseApiDataOptions = {
  */
 export function useApiData<T>(
   load: (signal: AbortSignal) => Promise<T>,
-  options?: UseApiDataOptions,
+  options?: UseApiDataOptions<T>,
 ) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialData = options?.initialData ?? null;
+  const [data, setData] = useState<T | null>(initialData);
+  const [loading, setLoading] = useState(initialData === null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const hydratedRef = useRef(initialData !== null);
   const optionsRef = useRef(options);
 
   useEffect(() => {
@@ -29,6 +33,9 @@ export function useApiData<T>(
   }, [options]);
 
   useEffect(() => {
+    if (version === 0 && hydratedRef.current) {
+      return;
+    }
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -54,7 +61,10 @@ export function useApiData<T>(
     return () => controller.abort();
   }, [load, version]);
 
-  const refresh = useCallback(() => setVersion((value) => value + 1), []);
+  const refresh = useCallback(() => {
+    hydratedRef.current = false;
+    setVersion((value) => value + 1);
+  }, []);
 
   return { data, loading, error, refresh, setData };
 }

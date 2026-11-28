@@ -279,6 +279,7 @@ it('卡片展示最多 3 个可点击标签微章、所属分类与私有标识�
       new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
     );
   });
+  await act(() => vi.dynamicImportSettled());
   const cmdDialog = document.querySelector<HTMLElement>('[aria-label="全局命令面板"]')!;
   const cmdInput = cmdDialog.querySelector<HTMLInputElement>('input')!;
   await fill(cmdInput, '#workers');
@@ -352,6 +353,7 @@ it('管理员点击卡片删除弹出确认框，确认后移入回收站并刷�
 it('移动端抽屉完整保留两级分类树折叠/展开、计数与选择跳转，底部使用统一单行工具栏', async () => {
   app = await mount(<Host />);
   await click(app.container.querySelector<HTMLElement>('[aria-label="打开分类导航"]')!);
+  await act(() => vi.dynamicImportSettled());
   const drawer = document.querySelector<HTMLElement>('[aria-label="分类导航抽屉"]')!;
   expect(drawer).not.toBeNull();
   expect(drawer.querySelector('[aria-label="管理员登录"]')?.textContent?.trim()).toBe('登录');

@@ -37,6 +37,7 @@ export const categories = sqliteTable(
       .on(table.systemKey)
       .where(sql`${table.systemKey} IS NOT NULL`),
     index('categories_parent_sort_idx').on(table.parentId, table.sortOrder),
+    index('categories_visibility_parent_idx').on(table.visibility, table.parentId),
   ],
 );
 
@@ -66,7 +67,13 @@ export const bookmarks = sqliteTable(
       .default(sql`CURRENT_TIMESTAMP`),
   },
   (table) => [
-    index('bookmarks_category_idx').on(table.categoryId),
+    index('bookmarks_created_id_idx').on(table.createdAt, table.id),
+    index('bookmarks_active_category_vis_sort_idx')
+      .on(table.categoryId, table.visibility, table.sortOrder, table.id)
+      .where(sql`${table.deletedAt} IS NULL AND ${table.archivedAt} IS NULL`),
+    index('bookmarks_active_vis_created_idx')
+      .on(table.visibility, table.createdAt, table.id)
+      .where(sql`${table.deletedAt} IS NULL AND ${table.archivedAt} IS NULL`),
     index('bookmarks_category_status_created_idx').on(
       table.categoryId,
       table.deletedAt,

@@ -1,4 +1,4 @@
-import type { Visibility } from '../../shared/api/types';
+import type { Settings, Visibility } from '../../shared/api/types';
 import type {
   Bookmark as BookmarkDto,
   BookmarkListOptions,
@@ -21,11 +21,7 @@ import {
 import { bookmarks } from '../schema';
 import { getDefaultVisibility } from '../settings';
 import { slugify } from '../slug';
-import {
-  publicBookmarkCondition,
-  bookmarkEffectiveVisibility,
-  categoryEffectiveVisibility,
-} from '../visibility';
+import { publicBookmarkCondition } from '../visibility';
 import { bookmarkTagStatements } from './bookmark-tags';
 import { assertCategoryExists } from './categories';
 import { ServiceError } from './errors';
@@ -115,7 +111,7 @@ function viewCondition(view: BookmarkView): ReturnType<typeof sql> {
 
 const tagProjection = sql`COALESCE(json_group_array(CASE WHEN t.id IS NULL THEN NULL ELSE t.name END), '[]')`;
 
-/** 分类过滤：未分类走 IS NULL；直属用等值匹配，默认递归取子树，未知 slug 得空集。 */
+/** 分类过滤：未分类走 IS NULL；直属用等值匹配，默认按两层树取子树，未知 slug 得空集。 */
 function categoryConditions(
   category: string | undefined,
   categoryOnly = false,
@@ -127,21 +123,22 @@ function categoryConditions(
   if (category === UNCATEGORIZED_SLUG) {
     return { cte: sql``, condition: sql`AND b.category_id IS NULL` };
   }
+  const targetSlug = slugify(category);
   if (categoryOnly) {
     return {
       cte: sql``,
-      condition: sql`AND b.category_id = (SELECT id FROM categories WHERE slug = ${slugify(category)})`,
+      condition: sql`AND b.category_id = (SELECT id FROM categories WHERE slug = ${targetSlug})`,
     };
   }
   return {
-    cte: sql`
-      WITH RECURSIVE category_subtree(id) AS (
-        SELECT id FROM categories WHERE slug = ${slugify(category)}
-        UNION
-        SELECT c.id FROM categories c INNER JOIN category_subtree s ON c.parent_id = s.id
-      )
-    `,
-    condition: sql`AND b.category_id IN (SELECT id FROM category_subtree)`,
+    cte: sql``,
+    condition: sql`AND b.category_id IN (
+      SELECT target.id FROM categories target WHERE target.slug = ${targetSlug}
+      UNION ALL
+      SELECT child.id FROM categories child
+      INNER JOIN categories parent ON parent.id = child.parent_id
+      WHERE parent.slug = ${targetSlug}
+    )`,
   };
 }
 
@@ -200,7 +197,9 @@ const searchCountFrom = sql`
 `;
 
 const bookmarkColumns = sql`
-    b.visibility, ${bookmarkEffectiveVisibility} AS effective_visibility, b.id, b.title, b.url, b.description, b.icon_url, b.sort_order,
+    b.visibility,
+    CASE WHEN b.visibility = 'private' OR c.visibility = 'private' OR cp.visibility = 'private' THEN 'private' ELSE 'public' END AS effective_visibility,
+    b.id, b.title, b.url, b.description, b.icon_url, b.sort_order,
     b.archived_at, b.deleted_at, b.created_at, b.updated_at,
     b.category_id, c.name AS category_name, c.slug AS category_slug,
     ${tagProjection} AS tag_names
@@ -212,6 +211,7 @@ const bookmarkJoins = sql`
   LEFT JOIN bookmark_tags bt ON bt.bookmark_id = b.id
   LEFT JOIN tags t ON t.id = bt.tag_id
   LEFT JOIN categories c ON c.id = b.category_id
+  LEFT JOIN categories cp ON cp.id = c.parent_id
 `;
 
 const listSelect = sql`SELECT ${bookmarkColumns} ${bookmarkJoins}`;
@@ -436,14 +436,23 @@ async function nextBookmarkSortOrder(db: Db, categoryId: number | null): Promise
   return Number(orderRow?.next_order ?? 0);
 }
 
-export async function createBookmark(db: Db, input: BookmarkWrite): Promise<BookmarkDto> {
+export async function createBookmark(
+  db: Db,
+  input: BookmarkWrite,
+  loadedSettings?: Settings,
+): Promise<BookmarkDto> {
   const categoryId = input.categoryId ?? null;
-  if (categoryId !== null) {
-    await assertCategoryExists(db, categoryId);
-  }
-  await assertNotDuplicate(db, input.url, categoryId);
   const normalized = normalizeUrl(input.url);
-  const sortOrder = await nextBookmarkSortOrder(db, categoryId);
+  const [, , sortOrder, visibility] = await Promise.all([
+    categoryId !== null ? assertCategoryExists(db, categoryId) : Promise.resolve(),
+    assertNotDuplicate(db, input.url, categoryId),
+    nextBookmarkSortOrder(db, categoryId),
+    input.visibility !== undefined
+      ? Promise.resolve(input.visibility)
+      : loadedSettings
+        ? Promise.resolve(loadedSettings.defaultBookmarkVisibility)
+        : getDefaultVisibility(db, 'default_bookmark_visibility'),
+  ]);
   const write = db
     .insert(bookmarks)
     .values({
@@ -453,8 +462,7 @@ export async function createBookmark(db: Db, input: BookmarkWrite): Promise<Book
       iconUrl: input.iconUrl,
       categoryId,
       sortOrder,
-      visibility:
-        input.visibility ?? (await getDefaultVisibility(db, 'default_bookmark_visibility')),
+      visibility,
       urlNormalized: normalized,
     })
     .returning();
@@ -484,18 +492,20 @@ export async function updateBookmark(
   if (current.deletedAt || current.archivedAt) {
     throw new ServiceError(400, 'validation_error', '归档或回收站中的书签不可编辑');
   }
-  if (input.categoryId !== undefined && input.categoryId !== null) {
-    await assertCategoryExists(db, input.categoryId);
-  }
   const targetCategoryId = input.categoryId !== undefined ? input.categoryId : current.categoryId;
   const targetUrl = input.url ?? current.url;
   const categoryChanged = targetCategoryId !== current.categoryId;
-  if (input.url !== undefined || categoryChanged) {
-    await assertNotDuplicate(db, targetUrl, targetCategoryId, id);
-  }
-  const nextSortOrder = categoryChanged
-    ? await nextBookmarkSortOrder(db, targetCategoryId ?? null)
-    : undefined;
+  const [, , nextSortOrder] = await Promise.all([
+    input.categoryId !== undefined && input.categoryId !== null
+      ? assertCategoryExists(db, input.categoryId)
+      : Promise.resolve(),
+    input.url !== undefined || categoryChanged
+      ? assertNotDuplicate(db, targetUrl, targetCategoryId, id)
+      : Promise.resolve(),
+    categoryChanged
+      ? nextBookmarkSortOrder(db, targetCategoryId ?? null)
+      : Promise.resolve(undefined),
+  ]);
   const activeCondition = and(
     eq(bookmarks.id, id),
     isNull(bookmarks.deletedAt),
@@ -544,20 +554,25 @@ export async function copyBookmark(
   if (targetCategoryId === source.categoryId) {
     throw new ServiceError(400, 'validation_error', '书签已在该分类中');
   }
-  let targetEffectiveVisibility: Visibility = 'public';
-  if (targetCategoryId !== null) {
-    const [targetCategory] = await db.all<{ id: number; effectiveVisibility: Visibility }>(sql`
-      SELECT c.id, ${categoryEffectiveVisibility} AS effectiveVisibility
-      FROM categories c
-      WHERE c.id = ${targetCategoryId}
-    `);
-    if (!targetCategory) throw new ServiceError(404, 'not_found', '分类不存在');
-    targetEffectiveVisibility = targetCategory.effectiveVisibility;
-  }
-  await assertNotDuplicate(db, source.url, targetCategoryId);
-
   const normalized = normalizeUrl(source.url);
-  const sortOrder = await nextBookmarkSortOrder(db, targetCategoryId);
+  const [targetEffectiveVisibility, , sortOrder] = await Promise.all([
+    targetCategoryId !== null
+      ? db
+          .all<{ id: number; effectiveVisibility: Visibility }>(sql`
+            SELECT c.id,
+              CASE WHEN c.visibility = 'private' OR cp.visibility = 'private' THEN 'private' ELSE 'public' END AS effectiveVisibility
+            FROM categories c
+            LEFT JOIN categories cp ON cp.id = c.parent_id
+            WHERE c.id = ${targetCategoryId}
+          `)
+          .then(([targetCategory]) => {
+            if (!targetCategory) throw new ServiceError(404, 'not_found', '分类不存在');
+            return targetCategory.effectiveVisibility;
+          })
+      : Promise.resolve<Visibility>('public'),
+    assertNotDuplicate(db, source.url, targetCategoryId),
+    nextBookmarkSortOrder(db, targetCategoryId),
+  ]);
   const visibility: Visibility =
     source.effectiveVisibility === 'private' && targetEffectiveVisibility !== 'private'
       ? 'private'

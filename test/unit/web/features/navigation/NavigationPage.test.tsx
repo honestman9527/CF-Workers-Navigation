@@ -292,24 +292,37 @@ it('显式站内模式优先于浏览器记忆，标签与关键词组合查询'
   expect(buttonWithText(app.container, '站内').getAttribute('aria-pressed')).toBe('true');
 });
 
-it('直出快捷标签栏与可搜索下拉可切换标签、无标签和全部，并保留关键词', async () => {
+it('直出快捷标签栏与原地展开全部标签托盘可切换标签、无标签和全部，并保留关键词', async () => {
   vi.useRealTimers();
+  vi.mocked(api.getTags).mockResolvedValue([
+    { id: 1, name: 'React', slug: 'react', bookmarkCount: 5 },
+    { id: 2, name: 'LongTail', slug: 'longtail', bookmarkCount: 0 },
+  ]);
   app = await mount(<Host initial={{ mode: 'site', q: 'React' }} />);
   const toolbar = app.container.querySelector('[role="toolbar"][aria-label="快捷标签筛选"]')!;
   expect(toolbar).not.toBeNull();
+  expect(app.container.querySelector('[aria-label="标签筛选"]')).toBeNull();
 
   // 直接点击快捷栏「无标签」胶囊
   await click(buttonWithText(toolbar as HTMLElement, '无标签'));
   expect(route.search).toMatchObject({ q: 'React', untagged: true });
   expect(route.search.tag).toBeUndefined();
 
-  // 使用可搜索 Combobox 按关键词/slug 搜索并选中标签
-  const trigger = app.container.querySelector<HTMLElement>('[aria-label="标签筛选"]')!;
-  await click(trigger);
-  await fill(document.querySelector<HTMLInputElement>('input[role="combobox"]')!, 'rea');
-  await click(document.querySelector<HTMLElement>('[role="option"]')!);
-  expect(route.search).toMatchObject({ q: 'React', tag: 'react' });
+  // 展开「全部标签」原地托盘并选中长尾标签，选中后保持托盘展开
+  await click(
+    [...app.container.querySelectorAll<HTMLButtonElement>('search button[aria-expanded]')].find(
+      (btn) => btn.textContent?.includes('全部标签'),
+    )!,
+  );
+  const tray = app.container.querySelector<HTMLElement>('[role="region"][aria-label="全部标签"]')!;
+  await click(
+    [...tray.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+      btn.textContent?.includes('LongTail'),
+    )!,
+  );
+  expect(route.search).toMatchObject({ q: 'React', tag: 'longtail' });
   expect(route.search.untagged).toBeUndefined();
+  expect(app.container.querySelector('[role="region"][aria-label="全部标签"]')).not.toBeNull();
 
   // 点击快捷栏「全部」恢复全部标签并保留关键词
   await click(buttonWithText(toolbar as HTMLElement, '全部'));

@@ -62,8 +62,9 @@ import { domainOf } from '@shared/search';
 
 import { AdminErrorAlert } from './AdminErrorAlert';
 
+const loadBookmarkForm = () => import('@nav/features/bookmarks/BookmarkForm');
 const BookmarkForm = lazy(() =>
-  import('@nav/features/bookmarks/BookmarkForm').then((module) => ({
+  loadBookmarkForm().then((module) => ({
     default: module.BookmarkForm,
   })),
 );
@@ -114,8 +115,23 @@ export function WebsitesTab() {
   const aliveRef = useRef(true);
   useEffect(() => {
     aliveRef.current = true;
+    const cancelIdle =
+      typeof window.requestIdleCallback === 'function'
+        ? (() => {
+            const id = window.requestIdleCallback(() => {
+              void loadBookmarkForm();
+            });
+            return () => window.cancelIdleCallback(id);
+          })()
+        : (() => {
+            const id = window.setTimeout(() => {
+              void loadBookmarkForm();
+            }, 300);
+            return () => window.clearTimeout(id);
+          })();
     return () => {
       aliveRef.current = false;
+      cancelIdle();
     };
   }, []);
 
@@ -360,7 +376,13 @@ export function WebsitesTab() {
           className="max-w-full sm:max-w-52"
         />
 
-        <Button size="sm" onClick={() => setEditor('new')} className="ml-auto">
+        <Button
+          size="sm"
+          onClick={() => setEditor('new')}
+          onPointerEnter={() => void loadBookmarkForm()}
+          onFocus={() => void loadBookmarkForm()}
+          className="ml-auto"
+        >
           <Plus className="size-4" />
           添加书签
         </Button>
@@ -588,6 +610,8 @@ export function WebsitesTab() {
                               variant="ghost"
                               size="icon-sm"
                               onClick={() => setEditor(bookmark)}
+                              onPointerEnter={() => void loadBookmarkForm()}
+                              onFocus={() => void loadBookmarkForm()}
                               aria-label={`编辑：${bookmark.title}`}
                               title="编辑书签"
                             >
@@ -673,6 +697,8 @@ export function WebsitesTab() {
                               variant="ghost"
                               size="icon-sm"
                               onClick={() => setEditor(bookmark)}
+                              onPointerEnter={() => void loadBookmarkForm()}
+                              onFocus={() => void loadBookmarkForm()}
                               aria-label={`编辑：${bookmark.title}`}
                               title="编辑书签"
                             >
@@ -740,7 +766,18 @@ export function WebsitesTab() {
         </div>
       )}
 
-      <Suspense fallback={null}>
+      <Suspense
+        fallback={
+          editor !== null ? (
+            <p
+              role="status"
+              className="glass-surface fixed right-4 bottom-4 z-50 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
+            >
+              正在打开编辑器…
+            </p>
+          ) : null
+        }
+      >
         {editor !== null ? (
           <BookmarkForm
             open

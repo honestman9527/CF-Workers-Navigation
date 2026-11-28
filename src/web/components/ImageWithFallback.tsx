@@ -8,6 +8,7 @@ export function ImageWithFallback({
   fallback = null,
   className,
   loading,
+  fetchPriority,
   width,
   height,
 }: {
@@ -15,6 +16,7 @@ export function ImageWithFallback({
   fallback?: ReactNode;
   className?: string;
   loading?: 'eager' | 'lazy';
+  fetchPriority?: 'high' | 'low' | 'auto';
   width?: number;
   height?: number;
 }) {
@@ -31,6 +33,7 @@ export function ImageWithFallback({
       width={width}
       height={height}
       decoding="async"
+      fetchPriority={fetchPriority}
       className={className}
       loading={loading}
       onError={() => setFailed(true)}

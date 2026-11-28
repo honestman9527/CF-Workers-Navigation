@@ -18,29 +18,30 @@ API 响应包含 `X-Request-Id`、`X-Content-Type-Options: nosniff`、`X-Frame-O
 
 下表路径均包含 `/api/v1` 前缀。
 
-| 资源 | 方法与路径                                                          | 用途                   |
-| ---- | ------------------------------------------------------------------- | ---------------------- |
-| 书签 | `GET /bookmarks`                                                    | 列表、筛选和分页       |
-| 书签 | `GET /bookmarks/search`                                             | 全文搜索               |
-| 书签 | `POST /bookmarks`                                                   | 新建                   |
-| 书签 | `GET /bookmarks/:id`、`PUT /bookmarks/:id`                          | 读取、更新             |
-| 书签 | `POST /bookmarks/:id/copy`                                          | 复制到指定分类或未分类 |
-| 书签 | `POST /bookmarks/reorder`                                           | 分类内书签排序         |
-| 书签 | `POST /bookmarks/:id/archive`、`POST /bookmarks/:id/restore`        | 归档、恢复             |
-| 书签 | `DELETE /bookmarks/:id`、`DELETE /bookmarks/:id/permanent`          | 软删除、永久删除       |
-| 书签 | `GET /bookmarks/metadata?url=...`、`GET /bookmarks/favicon?url=...` | 获取元数据和图标地址   |
-| 分类 | `GET /categories`、`POST /categories`                               | 查询、新建             |
-| 分类 | `PUT /categories/:id`、`DELETE /categories/:id`                     | 更新、删除             |
-| 分类 | `POST /categories/reorder`                                          | 同层级分类排序         |
-| 标签 | `GET /tags`、`POST /tags`                                           | 查询、新建             |
-| 标签 | `PUT /tags/:id`、`DELETE /tags/:id`                                 | 更新、删除             |
-| 标签 | `POST /tags/:id/merge`                                              | 合并标签               |
-| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`             | 登录、登出、检查会话   |
-| 管理 | `GET /admin/stats`                                                  | 管理统计               |
-| 设置 | `GET /settings/public`                                              | 公开前台设置           |
-| 设置 | `GET /settings`、`PUT /settings`                                    | 读取、更新完整设置     |
-| 传输 | `GET /transfer/export/prepare`、`GET /transfer/export`              | 检查导出状态、导出备份 |
-| 传输 | `POST /transfer/import`                                             | 导入备份               |
+| 资源 | 方法与路径                                                          | 用途                                   |
+| ---- | ------------------------------------------------------------------- | -------------------------------------- |
+| 首屏 | `GET /bootstrap`                                                    | 聚合认证态、配置、分类、标签与首屏分组 |
+| 书签 | `GET /bookmarks`                                                    | 列表、筛选和分页                       |
+| 书签 | `GET /bookmarks/search`                                             | 全文搜索                               |
+| 书签 | `POST /bookmarks`                                                   | 新建                                   |
+| 书签 | `GET /bookmarks/:id`、`PUT /bookmarks/:id`                          | 读取、更新                             |
+| 书签 | `POST /bookmarks/:id/copy`                                          | 复制到指定分类或未分类                 |
+| 书签 | `POST /bookmarks/reorder`                                           | 分类内书签排序                         |
+| 书签 | `POST /bookmarks/:id/archive`、`POST /bookmarks/:id/restore`        | 归档、恢复                             |
+| 书签 | `DELETE /bookmarks/:id`、`DELETE /bookmarks/:id/permanent`          | 软删除、永久删除                       |
+| 书签 | `GET /bookmarks/metadata?url=...`、`GET /bookmarks/favicon?url=...` | 获取元数据和图标地址                   |
+| 分类 | `GET /categories`、`POST /categories`                               | 查询、新建                             |
+| 分类 | `PUT /categories/:id`、`DELETE /categories/:id`                     | 更新、删除                             |
+| 分类 | `POST /categories/reorder`                                          | 同层级分类排序                         |
+| 标签 | `GET /tags`、`POST /tags`                                           | 查询、新建                             |
+| 标签 | `PUT /tags/:id`、`DELETE /tags/:id`                                 | 更新、删除                             |
+| 标签 | `POST /tags/:id/merge`                                              | 合并标签                               |
+| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`             | 登录、登出、检查会话                   |
+| 管理 | `GET /admin/stats`                                                  | 管理统计                               |
+| 设置 | `GET /settings/public`                                              | 公开前台设置                           |
+| 设置 | `GET /settings`、`PUT /settings`                                    | 读取、更新完整设置                     |
+| 传输 | `GET /transfer/export/prepare`、`GET /transfer/export`              | 检查导出状态、导出备份                 |
+| 传输 | `POST /transfer/import`                                             | 导入备份                               |
 
 `POST /transfer/import` 成功返回 `ImportSummary`：`bookmarksCreated`、`bookmarksSkipped`、`bookmarksUpdated`、`categoriesFlattened` 和 `errors`。`categoriesFlattened` 为本次新分类中因超过两层而被提升的数量，不作为错误；完整格式与兼容规则见[导入与导出](import-export.md#导入)。
 
@@ -54,7 +55,7 @@ API 响应包含 `X-Request-Id`、`X-Content-Type-Options: nosniff`、`X-Frame-O
 
 ## 公开访问
 
-访客可读取活动书签列表、活动书签全文搜索、可见的活动书签详情、可见分类、可见标签和公开设置。书签请求指定 `view=archive`、`view=trash` 或 `view=all` 时需要管理员认证。访客不能通过详情接口读取私有、已归档或已删除的书签。
+访客可读取首页聚合首屏（`GET /bootstrap`）、活动书签列表、活动书签全文搜索、可见的活动书签详情、可见分类、可见标签和公开设置。`GET /bootstrap` 单次并行返回当前身份 `authed`、`PublicSettings`、可见分类、可见标签与落地方案的 `initialFeeds`（登录态额外携带新建默认权限 `visibilityDefaults`），支持 `category`、`q`、`tag`、`untagged` 与 `mode` 查询参数。书签请求指定 `view=archive`、`view=trash` 或 `view=all` 时需要管理员认证。访客不能通过详情接口读取私有、已归档或已删除的书签。
 
 分类和标签写入、所有书签写入、统计、完整设置、元数据与 favicon 请求、导入导出均需认证。登录与登出接口本身允许未登录调用。`X-Nav-Authenticated` 响应头标明当前 API 请求是否已认证。
 

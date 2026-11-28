@@ -9,11 +9,7 @@ import { CATEGORY_DEPTH_MESSAGE, SYSTEM_CATEGORY_MESSAGE } from '../../shared/ca
 import { bookmarks, categories } from '../schema';
 import { getDefaultVisibility } from '../settings';
 import { slugify } from '../slug';
-import {
-  publicBookmarkCondition,
-  privateCategoryIds,
-  categoryEffectiveVisibility,
-} from '../visibility';
+import { privateCategoryIds } from '../visibility';
 import { ServiceError } from './errors';
 
 // 每条 CASE WHEN 批量排序语句绑定 30 * 3 = 90 个参数（低于 D1 100 参数硬上限）。
@@ -72,9 +68,12 @@ function normalizeName(input: string | undefined, label: string): string {
 
 function categorySelect(authed = true) {
   return sql`
-    SELECT c.visibility, ${categoryEffectiveVisibility} AS effective_visibility, c.id, c.parent_id, c.system_key, c.name, c.slug, c.icon, c.sort_order,
-      COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND ${publicBookmarkCondition}`} THEN 1 END) AS bookmark_count
+    SELECT c.visibility,
+      CASE WHEN c.visibility = 'private' OR parent.visibility = 'private' THEN 'private' ELSE 'public' END AS effective_visibility,
+      c.id, c.parent_id, c.system_key, c.name, c.slug, c.icon, c.sort_order,
+      COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND b.visibility = 'public'`} THEN 1 END) AS bookmark_count
     FROM categories c
+    LEFT JOIN categories parent ON parent.id = c.parent_id
     LEFT JOIN bookmarks b ON b.category_id = c.id
   `;
 }
@@ -92,7 +91,7 @@ async function getCategoryDto(db: Db, id: number): Promise<CategoryDto> {
 export async function listCategories(db: Db, authed: boolean): Promise<CategoryDto[]> {
   const rows = await db.all<CategoryRow>(sql`
     ${categorySelect(authed)}
-    ${authed ? sql`` : sql`WHERE c.id NOT IN ${privateCategoryIds}`}
+    ${authed ? sql`` : sql`WHERE c.visibility = 'public' AND (parent.id IS NULL OR parent.visibility = 'public')`}
     GROUP BY c.id
     ORDER BY c.sort_order, c.name COLLATE NOCASE, c.id
   `);

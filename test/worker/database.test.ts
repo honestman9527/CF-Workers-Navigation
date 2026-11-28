@@ -4,12 +4,16 @@ import { describe, expect, it } from 'vitest';
 describe('database schema', () => {
   it('creates the reduced bookmark and tag schema with query indexes', async () => {
     const result = await env.DB.prepare(
-      `SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (?, ?, ?, ?, ?, ?) ORDER BY name`,
+      `SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ORDER BY name`,
     )
       .bind(
+        'bookmarks_active_category_vis_sort_idx',
+        'bookmarks_active_vis_created_idx',
+        'bookmarks_category_idx',
         'bookmarks_category_status_created_idx',
         'bookmarks_category_status_sort_idx',
         'bookmarks_category_url_normalized_idx',
+        'bookmarks_created_id_idx',
         'bookmarks_status_created_idx',
         'bookmarks_uncategorized_url_normalized_idx',
         'bookmarks_url_normalized_deleted_idx',
@@ -17,9 +21,12 @@ describe('database schema', () => {
       .all<{ name: string }>();
 
     expect(result.results.map((row) => row.name)).toEqual([
+      'bookmarks_active_category_vis_sort_idx',
+      'bookmarks_active_vis_created_idx',
       'bookmarks_category_status_created_idx',
       'bookmarks_category_status_sort_idx',
       'bookmarks_category_url_normalized_idx',
+      'bookmarks_created_id_idx',
       'bookmarks_status_created_idx',
       'bookmarks_uncategorized_url_normalized_idx',
       'bookmarks_url_normalized_deleted_idx',
@@ -43,14 +50,20 @@ describe('database schema', () => {
     expect(categoriesTable.results).toEqual([{ name: 'categories' }]);
 
     const categoryIndex = await env.DB.prepare(
-      `SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (?, ?, ?) ORDER BY name`,
+      `SELECT name FROM sqlite_schema WHERE type = 'index' AND name IN (?, ?, ?, ?) ORDER BY name`,
     )
-      .bind('categories_parent_sort_idx', 'categories_slug_idx', 'categories_system_key_idx')
+      .bind(
+        'categories_parent_sort_idx',
+        'categories_slug_idx',
+        'categories_system_key_idx',
+        'categories_visibility_parent_idx',
+      )
       .all<{ name: string }>();
     expect(categoryIndex.results.map((row) => row.name)).toEqual([
       'categories_parent_sort_idx',
       'categories_slug_idx',
       'categories_system_key_idx',
+      'categories_visibility_parent_idx',
     ]);
   });
 

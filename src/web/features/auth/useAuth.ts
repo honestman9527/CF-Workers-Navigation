@@ -1,18 +1,35 @@
+import { useSetAtom } from 'jotai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, ApiError, invalidateApiRequests } from '@nav/api/client';
+import { bootstrapSnapshotAtom, takeBootstrapPrefetch } from '@nav/features/bootstrap/store';
+import { updateSettingsCacheAtom } from '@nav/features/settings/store';
+import {
+  clearVisibilityDefaultsCacheAtom,
+  setVisibilityDefaultsCacheAtom,
+} from '@nav/features/visibility/useVisibilityDefaults';
 
 export function useAuth() {
   const [authed, setAuthed] = useState(false);
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
   const authRef = useRef(false);
-  const transition = useCallback((value: boolean) => {
-    authRef.current = value;
-    generation.current += 1;
-    invalidateApiRequests();
-    setAuthed(value);
-  }, []);
+  const setBootstrapSnapshot = useSetAtom(bootstrapSnapshotAtom);
+  const updateSettingsCache = useSetAtom(updateSettingsCacheAtom);
+  const setVisibilityDefaultsCache = useSetAtom(setVisibilityDefaultsCacheAtom);
+  const clearVisibilityDefaultsCache = useSetAtom(clearVisibilityDefaultsCacheAtom);
+
+  const transition = useCallback(
+    (value: boolean) => {
+      authRef.current = value;
+      generation.current += 1;
+      invalidateApiRequests();
+      setBootstrapSnapshot(null);
+      clearVisibilityDefaultsCache();
+      setAuthed(value);
+    },
+    [setBootstrapSnapshot, clearVisibilityDefaultsCache],
+  );
 
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
@@ -40,7 +57,26 @@ export function useAuth() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void refresh(controller.signal);
+    const bootstrapPromise = takeBootstrapPrefetch();
+    if (bootstrapPromise) {
+      void bootstrapPromise.then((payload) => {
+        if (controller.signal.aborted) return;
+        if (payload) {
+          setBootstrapSnapshot(payload);
+          updateSettingsCache(payload.settings);
+          if (payload.authed && payload.visibilityDefaults) {
+            setVisibilityDefaultsCache(payload.visibilityDefaults);
+          }
+          authRef.current = payload.authed;
+          setAuthed(payload.authed);
+          setLoading(false);
+          return;
+        }
+        void refresh(controller.signal);
+      });
+    } else {
+      void refresh(controller.signal);
+    }
     const check = () => {
       if (document.visibilityState === 'visible') void refresh(controller.signal);
     };
@@ -56,7 +92,7 @@ export function useAuth() {
       window.removeEventListener('focus', check);
       window.removeEventListener('nav-session-expired', expired);
     };
-  }, [refresh, transition]);
+  }, [refresh, transition, setBootstrapSnapshot, updateSettingsCache, setVisibilityDefaultsCache]);
 
   return {
     authed,

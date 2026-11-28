@@ -6,6 +6,8 @@ import type {
   BookmarkInput,
   BookmarkListOptions,
   BookmarkPage,
+  BootstrapOptions,
+  BootstrapPayload,
   Category,
   CategoryInput,
   FaviconPreview,
@@ -63,6 +65,7 @@ export interface ApiClient {
   login(password: string): Promise<void>;
   logout(): Promise<void>;
   me(signal?: AbortSignal): Promise<{ ok: true }>;
+  getBootstrap(options?: BootstrapOptions, signal?: AbortSignal): Promise<BootstrapPayload>;
   getBookmarks(options?: BookmarkListOptions, signal?: AbortSignal): Promise<BookmarkPage>;
   searchBookmarks(
     query: string,
@@ -108,6 +111,12 @@ export function createApiClient(options: ClientOptions): ApiClient {
     },
     me(signal) {
       return request<{ ok: true }>(options, ENDPOINTS.authMe, { signal });
+    },
+    getBootstrap(bootstrapOptions, signal) {
+      const path = `${ENDPOINTS.bootstrap}${buildQuery({
+        ...bootstrapOptions,
+      })}`;
+      return request<BootstrapPayload>(options, path, { signal });
     },
     getBookmarks(listOptions, signal) {
       const path = `${ENDPOINTS.bookmarks}${buildQuery({

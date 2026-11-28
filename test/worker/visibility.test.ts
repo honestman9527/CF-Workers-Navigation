@@ -374,6 +374,9 @@ describe('mixed visibility', () => {
   });
 
   it('migrates existing rows to private without changing their data', async () => {
+    await env.DB.prepare('DROP INDEX IF EXISTS bookmarks_active_category_vis_sort_idx').run();
+    await env.DB.prepare('DROP INDEX IF EXISTS bookmarks_active_vis_created_idx').run();
+    await env.DB.prepare('DROP INDEX IF EXISTS categories_visibility_parent_idx').run();
     await env.DB.prepare('ALTER TABLE bookmarks DROP COLUMN visibility').run();
     await env.DB.prepare('ALTER TABLE categories DROP COLUMN visibility').run();
     await env.DB.prepare("INSERT INTO categories (name, slug) VALUES ('Old', 'old')").run();

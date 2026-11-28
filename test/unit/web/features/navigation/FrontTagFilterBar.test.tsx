@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { FrontTagFilterBar } from '@nav/features/navigation/FrontTagFilterBar';
 
-import { buttonWithText, click, mount } from '../../render';
+import { buttonWithText, click, fill, mount } from '../../render';
 
 let app: Awaited<ReturnType<typeof mount>>;
 
@@ -23,7 +23,7 @@ function makeTags(count: number): Tag[] {
   }));
 }
 
-it('按热度降序展示最多 12 个快捷标签，隐藏 0 计数标签但保留于下拉并支持已选长尾标签置前', async () => {
+it('按热度降序展示最多 10 个快捷标签，支持已选长尾置前，并原地展开全部胶囊与内嵌筛选（点选保持展开）', async () => {
   const onChange = vi.fn();
   const tags: Tag[] = [
     ...makeTags(14),
@@ -41,12 +41,15 @@ it('按热度降序展示最多 12 个快捷标签，隐藏 0 计数标签但保
     />,
   );
 
+  // 移除重复的独立下拉选择框
+  expect(app.container.querySelector('[aria-label="标签筛选"]')).toBeNull();
+
   const toolbar = app.container.querySelector('[role="toolbar"][aria-label="快捷标签筛选"]')!;
   const chipButtons = [...toolbar.querySelectorAll('button')];
   const labels = chipButtons.map((btn) => btn.textContent);
 
-  // 「全部」+ 长尾已选 tag-1 + 热门前 12 个（14..3）+ 「无标签」= 15 个
-  expect(chipButtons).toHaveLength(15);
+  // 「全部」+ 长尾已选 tag-1 + 热门前 10 个（14..5）+ 「无标签」= 13 个
+  expect(chipButtons).toHaveLength(13);
   expect(labels[0]).toContain('全部');
   expect(labels[1]).toContain('标签1');
   expect(chipButtons[1]!.getAttribute('aria-pressed')).toBe('true');
@@ -57,9 +60,49 @@ it('按热度降序展示最多 12 个快捷标签，隐藏 0 计数标签但保
   await click(chipButtons[1]!);
   expect(onChange).toHaveBeenLastCalledWith({ tag: undefined, untagged: undefined });
 
-  // 打开可搜索下拉，零使用标签仍在选项中
-  await click(app.container.querySelector<HTMLElement>('[aria-label="标签筛选"]')!);
-  expect(document.body.textContent).toContain('零使用');
+  // 点击「全部标签」原地展开胶囊托盘，展示全部标签（含 0 计数标签）与内嵌筛选框
+  const expandButton = app.container.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  expect(expandButton.getAttribute('aria-expanded')).toBe('false');
+  expect(expandButton.textContent).toContain('全部标签');
+  expect(expandButton.textContent).toContain('+4');
+
+  await click(expandButton);
+  expect(expandButton.getAttribute('aria-expanded')).toBe('true');
+  const tray = app.container.querySelector<HTMLElement>('[role="region"][aria-label="全部标签"]')!;
+  expect(tray).not.toBeNull();
+  expect(tray.textContent).toContain('零使用');
+
+  // 内嵌筛选框可过滤标签，点击选中后保持托盘展开
+  const filterInput = tray.querySelector<HTMLInputElement>('input[aria-label="筛选标签"]')!;
+  await fill(filterInput, '零使用');
+  const zeroChip = [...tray.querySelectorAll<HTMLButtonElement>('button.tag-chip')].find((btn) =>
+    btn.textContent?.includes('零使用'),
+  )!;
+  expect(zeroChip).toBeTruthy();
+  await click(zeroChip);
+  expect(onChange).toHaveBeenLastCalledWith({ tag: 'zero-tag', untagged: undefined });
+  expect(app.container.querySelector('[role="region"][aria-label="全部标签"]')).not.toBeNull();
+
+  // 回车直接切换首个匹配标签并保持展开
+  await fill(filterInput, '标签2');
+  await act(() => {
+    filterInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  });
+  expect(onChange).toHaveBeenLastCalledWith({ tag: 'tag-2', untagged: undefined });
+  expect(app.container.querySelector('[role="region"][aria-label="全部标签"]')).not.toBeNull();
+
+  // Esc 先清空筛选词，再 Esc 收起托盘并恢复焦点至展开按钮
+  await act(() => {
+    filterInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(filterInput.value).toBe('');
+  expect(app.container.querySelector('[role="region"][aria-label="全部标签"]')).not.toBeNull();
+
+  await act(() => {
+    tray.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(app.container.querySelector('[role="region"][aria-label="全部标签"]')).toBeNull();
+  expect(expandButton.getAttribute('aria-expanded')).toBe('false');
 });
 
 it('支持无标签芯片再次点击取消、toolbar roving tabindex 键盘导航与错误重试', async () => {
@@ -80,6 +123,9 @@ it('支持无标签芯片再次点击取消、toolbar roving tabindex 键盘导�
       onChange={onChange}
     />,
   );
+
+  // 全部标签都已直接显示时，不渲染多余的「全部标签」展开按钮
+  expect(app.container.querySelector('button[aria-expanded]')).toBeNull();
 
   const toolbar = app.container.querySelector('[role="toolbar"]')!;
   const buttons = [...toolbar.querySelectorAll<HTMLButtonElement>('button')];

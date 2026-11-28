@@ -50,6 +50,13 @@
       "when": 1795752000000,
       "tag": "0006_common_category_and_scoped_url",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795800000000,
+      "tag": "0007_perf_indexes",
+      "breakpoints": true
     }
   ]
 }

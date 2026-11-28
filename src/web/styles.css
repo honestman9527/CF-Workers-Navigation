@@ -538,7 +538,7 @@
       background: radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.36), transparent);
     }
   }
-  .glass-surface {
+  html.has-background .glass-surface {
     backdrop-filter: blur(var(--surface-blur, 16px));
   }
   /* 现代双向浮层入场/退场过渡：opacity 使用 ease-out，scale/translate 使用物理 linear() 弹性曲线（ease-out 回退）。 */
@@ -575,6 +575,18 @@
     }
     &[data-side='right']:where([data-starting-style], [data-ending-style]) {
       translate: -4px 0;
+    }
+  }
+  /* 原地展开的标签托盘与独立挂载提示条：使用 @starting-style 触发合成层平滑入场。 */
+  .tag-tray-enter {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 0.18s ease-out,
+      translate 0.2s ease-out;
+    @starting-style {
+      opacity: 0;
+      translate: 0 -4px;
     }
   }
   /* 独立挂载提示条（非 Base UI Popup）：使用原生 @starting-style 触发合成层入场过渡。 */
@@ -1090,6 +1102,14 @@ html.has-background .app-inset {
       scale: 1;
     }
     &[data-side]:where([data-starting-style], [data-ending-style]) {
+      translate: 0 0;
+    }
+  }
+  .tag-tray-enter {
+    transition-property: opacity;
+    transition-duration: 0.1s;
+    transition-timing-function: ease-out;
+    @starting-style {
       translate: 0 0;
     }
   }

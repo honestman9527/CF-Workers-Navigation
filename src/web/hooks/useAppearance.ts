@@ -1,4 +1,4 @@
-import { clampBgOverlayOpacity } from '@shared';
+import { clampBgOverlayOpacity, type Palette } from '@shared';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useCallback, useEffect } from 'react';
 
@@ -8,6 +8,19 @@ import {
   paletteAtom,
   viewDensityAtom,
 } from '@nav/features/settings/store';
+
+/** 仅将主题色与遮罩浓度实时预览到 DOM，不写入本地存储。 */
+export function previewAppearance({
+  palette,
+  bgOverlayOpacity,
+}: {
+  palette: Palette;
+  bgOverlayOpacity: number;
+}) {
+  const root = document.documentElement;
+  root.dataset.palette = palette;
+  root.style.setProperty('--bg-overlay-opacity', String(clampBgOverlayOpacity(bgOverlayOpacity)));
+}
 
 /**
  * 外观偏好（主题色、书签视图密度、壁纸遮罩浓度、前台桌面侧栏折叠态）：
@@ -31,15 +44,8 @@ export function useAppearance() {
   );
 
   useEffect(() => {
-    document.documentElement.dataset.palette = palette;
-  }, [palette]);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty(
-      '--bg-overlay-opacity',
-      String(clampBgOverlayOpacity(bgOverlayOpacity)),
-    );
-  }, [bgOverlayOpacity]);
+    previewAppearance({ palette, bgOverlayOpacity });
+  }, [palette, bgOverlayOpacity]);
 
   useEffect(() => {
     document.documentElement.dataset.frontSidebar = frontSidebarOpen ? 'expanded' : 'collapsed';

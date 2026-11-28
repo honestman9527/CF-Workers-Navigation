@@ -5,7 +5,6 @@ import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import { bookmarkTags, tags } from '../schema';
 import { slugify } from '../slug';
-import { publicBookmarkCondition } from '../visibility';
 import { ServiceError } from './errors';
 
 type TagRow = {
@@ -36,12 +35,28 @@ function normalizeName(input: string | undefined): string {
 }
 
 function tagSelect(authed = true) {
+  if (authed) {
+    return sql`
+      SELECT t.id, t.name, t.slug,
+        COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL THEN 1 END) AS bookmark_count
+      FROM tags t
+      LEFT JOIN bookmark_tags bt ON bt.tag_id = t.id
+      LEFT JOIN bookmarks b ON b.id = bt.bookmark_id
+    `;
+  }
   return sql`
     SELECT t.id, t.name, t.slug,
-      COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND ${publicBookmarkCondition}`} THEN 1 END) AS bookmark_count
+      COUNT(CASE
+        WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL
+          AND b.visibility = 'public'
+          AND (c.id IS NULL OR (c.visibility = 'public' AND (cp.id IS NULL OR cp.visibility = 'public')))
+        THEN 1
+      END) AS bookmark_count
     FROM tags t
     LEFT JOIN bookmark_tags bt ON bt.tag_id = t.id
     LEFT JOIN bookmarks b ON b.id = bt.bookmark_id
+    LEFT JOIN categories c ON c.id = b.category_id
+    LEFT JOIN categories cp ON cp.id = c.parent_id
   `;
 }
 

@@ -13,7 +13,7 @@ import {
   FieldSet,
 } from '@/components/ui/field';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-export { useVisibilityDefaults } from './useVisibilityDefaults';
+export { setVisibilityDefaultsCacheAtom, useVisibilityDefaults } from './useVisibilityDefaults';
 
 export function VisibilityField({
   value,

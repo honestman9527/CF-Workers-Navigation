@@ -1,15 +1,31 @@
 import type { SearchEngine } from '@shared/search';
 
 import {
+  clampBgOverlayOpacity,
   DEFAULT_BG_OVERLAY_OPACITY,
   MAX_BG_OVERLAY_OPACITY,
   MIN_BG_OVERLAY_OPACITY,
   PALETTE_OPTIONS,
+  resolveTheme,
+  type Palette,
   type Settings,
+  type Theme,
+  type ViewDensity,
 } from '@shared';
 import { useSetAtom } from 'jotai';
-import { Check, LayoutGrid, List, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  Check,
+  LayoutGrid,
+  List,
+  Monitor,
+  Moon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Sun,
+  Trash2,
+} from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -36,10 +52,13 @@ import { DialogPanel } from '@nav/components/DialogPanel';
 import { pushToast } from '@nav/components/Toast';
 import { useAuthContext } from '@nav/features/auth/useAuthContext';
 import { updateSettingsCacheAtom } from '@nav/features/settings/store';
-import { VisibilityField } from '@nav/features/visibility/VisibilityField';
+import {
+  setVisibilityDefaultsCacheAtom,
+  VisibilityField,
+} from '@nav/features/visibility/VisibilityField';
 import { useApiData } from '@nav/hooks/useApiData';
-import { useAppearance } from '@nav/hooks/useAppearance';
-import { useTheme } from '@nav/hooks/useTheme';
+import { previewAppearance, useAppearance } from '@nav/hooks/useAppearance';
+import { previewTheme, readSystemTheme, useTheme } from '@nav/hooks/useTheme';
 import { domainOf, faviconFor } from '@shared/search';
 
 import { validateSettingsDraft } from './settingsValidation';
@@ -230,12 +249,26 @@ function EngineFormDialog({
   );
 }
 
+type LocalAppearanceDraft = {
+  theme: Theme;
+  palette: Palette;
+  density: ViewDensity;
+  bgOverlayOpacity: number;
+};
+
+const THEME_MODES: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
+  { value: 'light', label: '浅色', icon: Sun },
+  { value: 'dark', label: '深色', icon: Moon },
+  { value: 'system', label: '跟随系统', icon: Monitor },
+];
+
 export function SettingsTab() {
   const auth = useAuthContext();
-  const { resolvedTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const { palette, setPalette, density, setDensity, bgOverlayOpacity, setBgOverlayOpacity } =
     useAppearance();
   const cacheSettings = useSetAtom(updateSettingsCacheAtom);
+  const cacheVisibilityDefaults = useSetAtom(setVisibilityDefaultsCacheAtom);
   const loadSettings = useCallback((signal: AbortSignal) => api.getSettings(signal), []);
   const {
     data: settings,
@@ -245,40 +278,131 @@ export function SettingsTab() {
     setData,
   } = useApiData(loadSettings, { onUnauthorized: () => void auth.logout() });
   const [draft, setDraft] = useState<Settings | null>(null);
+  const [localDraft, setLocalDraft] = useState<LocalAppearanceDraft>(() => ({
+    theme,
+    palette,
+    density,
+    bgOverlayOpacity: clampBgOverlayOpacity(bgOverlayOpacity),
+  }));
   const [tab, setTab] = useState('appearance');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
   const [engineDialog, setEngineDialog] = useState<{ engine?: SearchEngine } | null>(null);
+
+  const committedLocalRef = useRef<LocalAppearanceDraft>({
+    theme,
+    palette,
+    density,
+    bgOverlayOpacity: clampBgOverlayOpacity(bgOverlayOpacity),
+  });
+  const localDraftRef = useRef(localDraft);
+  localDraftRef.current = localDraft;
+
   useEffect(() => {
-    if (settings) setDraft(settings);
-  }, [settings]);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
+    const nextCommitted: LocalAppearanceDraft = {
+      theme,
+      palette,
+      density,
+      bgOverlayOpacity: clampBgOverlayOpacity(bgOverlayOpacity),
+    };
+    const prev = committedLocalRef.current;
+    const current = localDraftRef.current;
+    const wasClean =
+      current.theme === prev.theme &&
+      current.palette === prev.palette &&
+      current.density === prev.density &&
+      current.bgOverlayOpacity === prev.bgOverlayOpacity;
+    committedLocalRef.current = nextCommitted;
+    if (wasClean) {
+      setLocalDraft(nextCommitted);
+    }
+  }, [theme, palette, density, bgOverlayOpacity]);
+
+  useLayoutEffect(() => {
+    previewTheme(localDraft.theme);
+    previewAppearance({
+      palette: localDraft.palette,
+      bgOverlayOpacity: localDraft.bgOverlayOpacity,
+    });
+  }, [localDraft.theme, localDraft.palette, localDraft.bgOverlayOpacity]);
+
+  useEffect(() => {
+    return () => {
+      const committed = committedLocalRef.current;
+      const latest = localDraftRef.current;
+      if (
+        latest.theme !== committed.theme ||
+        latest.palette !== committed.palette ||
+        latest.bgOverlayOpacity !== committed.bgOverlayOpacity
+      ) {
+        previewTheme(committed.theme);
+        previewAppearance({
+          palette: committed.palette,
+          bgOverlayOpacity: committed.bgOverlayOpacity,
+        });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (settings) {
+      setDraft(settings);
+      cacheVisibilityDefaults(settings);
+    }
+  }, [settings, cacheVisibilityDefaults]);
+
+  const normalizedOverlay = clampBgOverlayOpacity(bgOverlayOpacity);
+  const serverDirty = JSON.stringify(draft) !== JSON.stringify(settings);
+  const localDirty =
+    localDraft.theme !== theme ||
+    localDraft.palette !== palette ||
+    localDraft.density !== density ||
+    localDraft.bgOverlayOpacity !== normalizedOverlay;
+  const dirty = serverDirty || localDirty;
+  const previewResolvedTheme = resolveTheme(localDraft.theme, readSystemTheme() === 'dark');
+
   function update(values: Partial<Settings>) {
     setDraft((current) => (current ? { ...current, ...values } : current));
     setInvalid(null);
     setError(null);
   }
+  function updateLocal(values: Partial<LocalAppearanceDraft>) {
+    setLocalDraft((current) => ({ ...current, ...values }));
+    setError(null);
+  }
   async function save() {
-    if (!draft) return;
-    const fail = (section: string, field: string, message: string) => {
-      setTab(section);
-      setInvalid(field);
-      setError(message);
-      requestAnimationFrame(() => document.getElementById(field)?.focus());
-    };
-    const issue = validateSettingsDraft(draft);
-    if (issue) {
-      fail(issue.tab, issue.field, issue.message);
-      return;
+    if (!draft || !dirty) return;
+    if (serverDirty) {
+      const fail = (section: string, field: string, message: string) => {
+        setTab(section);
+        setInvalid(field);
+        setError(message);
+        requestAnimationFrame(() => document.getElementById(field)?.focus());
+      };
+      const issue = validateSettingsDraft(draft);
+      if (issue) {
+        fail(issue.tab, issue.field, issue.message);
+        return;
+      }
     }
     setSaving(true);
     setError(null);
     try {
-      const saved = await api.updateSettings(draft);
-      setData(saved);
-      setDraft(saved);
-      cacheSettings(saved);
+      if (serverDirty) {
+        const saved = await api.updateSettings(draft);
+        setData(saved);
+        setDraft(saved);
+        cacheSettings(saved);
+        cacheVisibilityDefaults(saved);
+      }
+      if (localDirty) {
+        committedLocalRef.current = localDraft;
+        setTheme(localDraft.theme);
+        setPalette(localDraft.palette);
+        setDensity(localDraft.density);
+        setBgOverlayOpacity(localDraft.bgOverlayOpacity);
+      }
       pushToast('设置已保存', 'success');
     } catch (caught) {
       if (!handleAdminUnauthorized(auth, caught))
@@ -423,11 +547,41 @@ export function SettingsTab() {
                         <h2>本机外观偏好</h2>
                       </CardTitle>
                       <CardDescription>
-                        主题色、卡片密度与壁纸遮罩浓度保存在当前浏览器并即时生效，无需点击保存设置。
+                        外观模式、主题色、卡片密度与壁纸遮罩浓度保存在当前浏览器；修改时可实时预览，点击底部「保存设置」后生效。
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
                       <FieldGroup>
+                        <Field>
+                          <FieldLabel>外观模式</FieldLabel>
+                          <div
+                            role="radiogroup"
+                            aria-label="外观模式"
+                            className="inline-flex w-fit flex-wrap rounded-xl border border-border bg-secondary p-1"
+                          >
+                            {THEME_MODES.map(({ value, label, icon: Icon }) => {
+                              const selected = localDraft.theme === value;
+                              return (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={selected}
+                                  onClick={() => updateLocal({ theme: value })}
+                                  className={cn(
+                                    'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45',
+                                    selected
+                                      ? 'bg-card text-foreground shadow-2xs'
+                                      : 'text-muted-foreground hover:text-foreground',
+                                  )}
+                                >
+                                  <Icon aria-hidden="true" className="size-3.5" />
+                                  {label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </Field>
                         <Field>
                           <FieldLabel>主题色</FieldLabel>
                           <div
@@ -436,15 +590,16 @@ export function SettingsTab() {
                             className="grid grid-cols-2 gap-2 sm:grid-cols-4"
                           >
                             {PALETTE_OPTIONS.map((option) => {
-                              const selected = palette === option.id;
-                              const swatch = resolvedTheme === 'dark' ? option.dark : option.light;
+                              const selected = localDraft.palette === option.id;
+                              const swatch =
+                                previewResolvedTheme === 'dark' ? option.dark : option.light;
                               return (
                                 <button
                                   key={option.id}
                                   type="button"
                                   role="radio"
                                   aria-checked={selected}
-                                  onClick={() => setPalette(option.id)}
+                                  onClick={() => updateLocal({ palette: option.id })}
                                   className={cn(
                                     'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45',
                                     selected
@@ -481,11 +636,11 @@ export function SettingsTab() {
                               <button
                                 key={value}
                                 type="button"
-                                aria-pressed={density === value}
-                                onClick={() => setDensity(value)}
+                                aria-pressed={localDraft.density === value}
+                                onClick={() => updateLocal({ density: value })}
                                 className={cn(
                                   'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors',
-                                  density === value
+                                  localDraft.density === value
                                     ? 'bg-card text-foreground shadow-2xs'
                                     : 'text-muted-foreground hover:text-foreground',
                                 )}
@@ -501,15 +656,17 @@ export function SettingsTab() {
                             <FieldLabel htmlFor="local-bg-overlay-opacity">壁纸遮罩浓度</FieldLabel>
                             <div className="flex items-center gap-2">
                               <span className="font-mono text-xs font-medium text-foreground tabular-nums">
-                                {Math.round(bgOverlayOpacity * 100)}%
+                                {Math.round(localDraft.bgOverlayOpacity * 100)}%
                               </span>
-                              {bgOverlayOpacity !== DEFAULT_BG_OVERLAY_OPACITY ? (
+                              {localDraft.bgOverlayOpacity !== DEFAULT_BG_OVERLAY_OPACITY ? (
                                 <Button
                                   type="button"
                                   variant="ghost"
                                   size="icon-xs"
                                   aria-label="重置壁纸遮罩浓度"
-                                  onClick={() => setBgOverlayOpacity(DEFAULT_BG_OVERLAY_OPACITY)}
+                                  onClick={() =>
+                                    updateLocal({ bgOverlayOpacity: DEFAULT_BG_OVERLAY_OPACITY })
+                                  }
                                 >
                                   <RotateCcw />
                                 </Button>
@@ -522,10 +679,14 @@ export function SettingsTab() {
                             min={Math.round(MIN_BG_OVERLAY_OPACITY * 100)}
                             max={Math.round(MAX_BG_OVERLAY_OPACITY * 100)}
                             step={5}
-                            value={Math.round(bgOverlayOpacity * 100)}
-                            aria-valuetext={`${Math.round(bgOverlayOpacity * 100)}%`}
+                            value={Math.round(localDraft.bgOverlayOpacity * 100)}
+                            aria-valuetext={`${Math.round(localDraft.bgOverlayOpacity * 100)}%`}
                             onChange={(event) =>
-                              setBgOverlayOpacity(Number(event.target.value) / 100)
+                              updateLocal({
+                                bgOverlayOpacity: clampBgOverlayOpacity(
+                                  Number(event.target.value) / 100,
+                                ),
+                              })
                             }
                             className="h-9 w-full cursor-pointer accent-primary"
                           />
@@ -694,6 +855,12 @@ export function SettingsTab() {
                 disabled={saving || !dirty}
                 onClick={() => {
                   setDraft(settings);
+                  setLocalDraft({
+                    theme,
+                    palette,
+                    density,
+                    bgOverlayOpacity: normalizedOverlay,
+                  });
                   setError(null);
                   setInvalid(null);
                 }}

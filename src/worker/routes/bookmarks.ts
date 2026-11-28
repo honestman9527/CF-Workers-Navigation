@@ -124,10 +124,15 @@ bookmarksRoutes.post('/', async (c) => {
   if (!body.ok) return body.response;
   try {
     const input = bookmarkInputSchema.parse(body.body);
-    if (input.iconUrl === undefined) {
-      input.iconUrl = faviconUrlFor(input.url, await getSettings(c.get('db'))) || null;
+    const db = c.get('db');
+    const settings =
+      input.iconUrl === undefined || input.visibility === undefined
+        ? await getSettings(db)
+        : undefined;
+    if (input.iconUrl === undefined && settings) {
+      input.iconUrl = faviconUrlFor(input.url, settings) || null;
     }
-    return c.json(await createBookmark(c.get('db'), input), 201);
+    return c.json(await createBookmark(db, input, settings), 201);
   } catch (error) {
     return handleServiceError(c, error);
   }

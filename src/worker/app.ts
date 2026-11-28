@@ -17,6 +17,7 @@ import { safeFailure } from './observability';
 import adminRoutes from './routes/admin';
 import authRoutes from './routes/auth';
 import bookmarksRoutes from './routes/bookmarks';
+import bootstrapRoutes from './routes/bootstrap';
 import categoriesRoutes from './routes/categories';
 import settingsRoutes from './routes/settings';
 import tagsRoutes from './routes/tags';
@@ -28,6 +29,7 @@ const api = new Hono<AppEnv>();
 api.route('/admin', adminRoutes);
 api.route('/auth', authRoutes);
 api.route('/bookmarks', bookmarksRoutes);
+api.route('/bootstrap', bootstrapRoutes);
 api.route('/categories', categoriesRoutes);
 api.route('/settings', settingsRoutes);
 api.route('/tags', tagsRoutes);
@@ -67,7 +69,7 @@ app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
   const path = new URL(c.req.url).pathname.replace(/\/$/, '');
   const publicRead =
     c.req.method === 'GET' &&
-    (['bookmarks', 'bookmarks/search', 'categories', 'tags', 'settings/public'].some(
+    (['bootstrap', 'bookmarks', 'bookmarks/search', 'categories', 'tags', 'settings/public'].some(
       (route) => path === `${API_V1_PREFIX}/${route}`,
     ) ||
       /^\/api\/v1\/bookmarks\/\d+$/.test(path));
