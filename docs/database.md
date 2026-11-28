@@ -19,7 +19,9 @@ Drizzle 表结构定义位于 `src/worker/schema.ts`。当前 D1 结构由 `migr
 
 ## 索引与触发器
 
-规范化 URL 对未删除书签建立按分类作用域的部分唯一索引（`bookmarks_category_url_normalized_idx` 限定 `(category_id, url_normalized) WHERE deleted_at IS NULL AND category_id IS NOT NULL`，`bookmarks_uncategorized_url_normalized_idx` 限定 `(url_normalized) WHERE deleted_at IS NULL AND category_id IS NULL`），允许不同分类及未分类保有相同网址的独立书签副本，同时禁止同分类或未分类内部重复；旧记录进入回收站后可重新添加到对应作用域。`bookmarks.is_pinned` 物理列在 `0006` 阶段继续保留以支持滚动发布期间旧 Worker 读取，业务代码不再读写或暴露。分类、标签与状态查询使用相应的 D1 索引。
+规范化 URL 对未删除书签建立按分类作用域的部分唯一索引（`bookmarks_category_url_normalized_idx` 限定 `(category_id, url_normalized) WHERE deleted_at IS NULL AND category_id IS NOT NULL`，`bookmarks_uncategorized_url_normalized_idx` 限定 `(url_normalized) WHERE deleted_at IS NULL AND category_id IS NULL`），允许不同分类及未分类保有相同网址的独立书签副本，同时禁止同分类或未分类内部重复；旧记录进入回收站后可重新添加到对应作用域。`bookmarks.is_pinned` 物理列在 `0006` 阶段继续保留以支持滚动发布期间旧 Worker 读取，业务代码不再读写或暴露。分类、标签与状态查询使用相应的 D1 索引；`0007_perf_indexes.sql` 移除了已被复合索引前缀覆盖的 `bookmarks_category_idx`，并补充了面向活跃公开书签、手工排序与后台全量分页的覆盖/部分索引。
+
+鉴于两层分类约束已由数据库触发器强制维护，书签与分类、标签的权限继承及子树筛选采用非递归两层连接与索引子查询，避免 `WITH RECURSIVE` CTE 带来的重复扫描。
 
 `bookmarks_fts` 使用 FTS5 索引标题、描述和 URL，由数据库触发器随书签增删改同步。表结构变更时需检查相关索引与触发器，不能只修改 Drizzle schema。
 

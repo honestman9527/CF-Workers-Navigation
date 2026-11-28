@@ -77,7 +77,7 @@ API 响应包含 `X-Request-Id`、`X-Content-Type-Options: nosniff`、`X-Frame-O
 
 单分类直属列表（`category` 且 `categoryOnly=true`）与未分类列表（`category=uncategorized`）按 `sort_order` 与 `id` 正序排列；其余列表按 `created_at` 与 `id` 倒序；搜索按相关度 rank 与 `id` 排序。带 `offset` 的响应包含 `items`、`total`，并将 `nextCursor` 设为 `null`。不带 `offset` 的响应包含 `items` 与 `nextCursor`，不计算总数。
 
-`mode=site|web`、`engine` 仅是前端状态，不作为 API 参数。Web URL、筛选优先级、旧地址映射及历史恢复见[使用与本地开发](usage.md#搜索与链接兼容)，分页选择与实现取舍见[架构与服务边界](architecture.md#分页与查询行为)。
+`engine` 仅是前端状态，不作为 API 参数；`GET /bookmarks` 与 `GET /bookmarks/search` 同样不接受 `mode` 参数，仅 `GET /bootstrap` 接受可选 `mode=site|web` 以决定首屏 `initialFeeds` 是否按站内搜索返回。Web URL、筛选优先级、旧地址映射及历史恢复见[使用与本地开发](usage.md#搜索与链接兼容)，分页选择与实现取舍见[架构与服务边界](architecture.md#分页与查询行为)。
 
 ## 请求与错误示例
 
