@@ -4,7 +4,7 @@
 
 项目由 Cloudflare Worker、D1 和 React Web 组成，Web 构建产物输出到 `dist/web`。`wrangler.jsonc` 将该目录配置为静态资源，并启用单页应用回退；`/api`、`/api/*` 和 `/health` 先进入 Worker，其余静态资源由 Cloudflare 静态资源路由提供。Worker 不再手动回退或读取前端静态文件。
 
-`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点和 API 客户端位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖，以及前台和共享书签 Hook 依赖后台呈现；覆盖相对路径与项目别名。Web 按功能组织在 `src/web/features/`，前台位于 `features/navigation/`，后台位于 `features/admin/`。书签编辑状态与提交规则提取到 `useBookmarkEditor`，前后台共用逻辑、独立呈现；组件技术约束见根 [AGENTS.md](../AGENTS.md)，视觉规范见 [DESIGN.md](../DESIGN.md)。
+`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点和 API 客户端位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖，以及前台和共享书签 Hook 依赖后台呈现；覆盖相对路径与项目别名。Web 按功能组织在 `src/web/features/`，前台位于 `features/navigation/`，后台位于 `features/admin/`。书签编辑状态与提交规则提取到 `useBookmarkEditor`，前后台共用逻辑、独立呈现；组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
 
 Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflare Worker、浏览器和共享代码的运行时类型。测试统一放在 `test/`，分为 `unit/` 和 `worker/`。
 
@@ -14,7 +14,7 @@ Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflar
 
 备份导出由 `src/worker/services/transfer-export.ts` 集中负责预检、分类读取、有界书签读取和两种格式的流协调。读取直接投影为备份字段，不经过交互书签 DTO，也不计算分类计数或有效权限；JSON 与 HTML 继续使用各自现有的格式生成过程。导入匹配与写入仍在 `services/transfer.ts`，格式规则见[导入与导出](import-export.md)。导入按输入 URL 分块读取匹配和权限字段，区分未删除与回收站记录；普通匹配带未删除条件以复用 URL 唯一索引。历史空规范化 URL 单独读取并兼容匹配，分类权限只读取必要投影，不计算交互计数或标签聚合。
 
-Wrangler 配置中的绑定声明生成到 `src/worker/bindings.d.ts`；密钥声明单独维护在 `env.d.ts`。生成与一致性检查命令见[使用与本地开发](usage.md#常用命令)。
+Wrangler 配置中的绑定声明生成到 `src/worker/bindings.d.ts`；密钥声明单独维护在 `src/worker/env.d.ts`（可选的 `SESSION_SECRET` 补充在 `src/worker/types.ts`）。生成与一致性检查命令见[使用与本地开发](usage.md#常用命令)。
 
 Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设置 `base-uri 'none'`，按最终 HTML 计算内联主题初始化脚本的 SHA-256；自定义图标和背景图片允许 HTTP、HTTPS 与 data 图片，动态样式保留内联支持。静态页面禁止嵌入框架，并设置 `nosniff`、`no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups` 与 `Cross-Origin-Resource-Policy: same-origin`；API 响应头契约见 [API 与权限](api.md#基础规则)。带内容哈希的 `/assets/*` 使用一年 immutable 浏览器缓存，HTML 继续按平台默认规则重新验证。
 

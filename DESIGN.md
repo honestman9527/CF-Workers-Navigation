@@ -61,8 +61,7 @@ description: 温润中性 Slate 基底 + 低饱和现代主色（4 套可选主�
 
 ## 本项目组件与状态规则
 
-- 技术与边界约束见根 [AGENTS.md](AGENTS.md#工作约束)：前台使用 Base UI 无样式原语自持组件，管理后台使用 `shadcn/ui`，前后台共享同一套 CSS Token 与视觉配方，不跨边界导入组件代码。
+- 样式优先使用 Tailwind 工具类（全局 CSS 只保留 token、关键帧和必要全局规则）；前台使用 Base UI 无样式原语自持组件，管理后台使用 `shadcn/ui`，前后台共享同一套 CSS Token 与视觉配方，不跨边界导入组件代码。
 - 功能性图标统一使用 `lucide-react`，禁止手写 SVG 或混用其他图标库；私有分类与私有书签统一使用 `LockKeyhole` 图标及醒目「私有」微章。
 - 键盘焦点通过 `:focus-visible` 与 `focus-visible:ring-2 focus-visible:ring-ring/45` 清晰可见；弹出菜单、抽屉与命令面板关闭后恢复触发点焦点。
 - 首页一级分类内部以二级标题与组间留白组织书签网格，保持单个外层轻磨砂面板；二级标题不作为切换按钮，空二级保留标题与提示。支持「舒适卡片」与「紧凑网格」双视图密度切换。
-- 视觉验收范围见 [视觉确认清单](docs/usage.md#视觉确认)，验证标准见根 [AGENTS.md](AGENTS.md#风险匹配验证)。
