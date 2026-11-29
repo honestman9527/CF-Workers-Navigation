@@ -13,6 +13,7 @@ export function DialogPanel({
   children,
   size = 'md',
   dismissible = true,
+  scrollable = true,
   labelledBy,
   title,
   description,
@@ -22,6 +23,7 @@ export function DialogPanel({
   children: ReactNode;
   size?: 'md' | 'lg' | 'xl';
   dismissible?: boolean;
+  scrollable?: boolean;
   labelledBy?: string;
   title?: string;
   description?: string;
@@ -44,7 +46,7 @@ export function DialogPanel({
       <DialogContent
         showCloseButton={dismissible}
         className={cn(
-          'admin-surface flex max-h-[min(92dvh,100%)] flex-col gap-0 overflow-hidden rounded-2xl border-border/60 p-0 shadow-xl',
+          'admin-surface flex max-h-[min(86dvh,44rem)] flex-col gap-0 overflow-hidden rounded-2xl border-border/60 p-0 shadow-xl sm:max-h-[min(92dvh,100%)]',
           sizeClass,
         )}
         aria-labelledby={labelledBy}
@@ -54,9 +56,13 @@ export function DialogPanel({
           <DialogDescription className="sr-only">{description}</DialogDescription>
         ) : null}
         {!title && !labelledBy ? <DialogTitle className="sr-only">对话框</DialogTitle> : null}
-        <div className="scrollbar-safe scroll-shadow-y min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="p-5 sm:p-8">{children}</div>
-        </div>
+        {scrollable ? (
+          <div className="scrollbar-safe scroll-shadow-y min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <div className="p-4 sm:p-7">{children}</div>
+          </div>
+        ) : (
+          children
+        )}
       </DialogContent>
     </Dialog>
   );

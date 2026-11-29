@@ -30,11 +30,15 @@ export function FrontCategorySelect(props: SearchSelectProps) {
         <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner align="start" sideOffset={6} className="z-50 max-w-[calc(100vw-2rem)]">
+        <Popover.Positioner
+          align="start"
+          sideOffset={6}
+          className="z-50 max-w-[calc(100dvw-1.5rem)]"
+        >
           <Popover.Popup
             aria-label={label}
             initialFocus={input}
-            className="front-surface glass-surface overlay-popup flex max-h-(--available-height) w-[max(20rem,var(--anchor-width))] max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col overflow-hidden rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-xl outline-none"
+            className="front-surface glass-surface overlay-popup flex max-h-(--available-height) w-[min(max(18rem,var(--anchor-width)),calc(100dvw-1.5rem))] max-w-[calc(100dvw-1.5rem)] origin-(--transform-origin) flex-col overflow-hidden rounded-2xl border border-border bg-popover p-2 text-popover-foreground shadow-xl outline-none"
           >
             <div className="relative mb-2">
               <Search

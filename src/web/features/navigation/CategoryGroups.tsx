@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { categoryIcon } from '@nav/features/categories/icons';
 
-import { FeedContent, SortModeToggle } from './BookmarkSection';
+import { FeedContent, SortModeToggle, CategoryAddButton } from './BookmarkSection';
 import { categorySectionId } from './categoryBrowse';
 import { useBookmarkFeed } from './useBookmarkFeed';
 
@@ -32,16 +32,25 @@ export function CategoryGroups({
       aria-label={root.name}
       className="glass-surface rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-6"
     >
-      <div className="mb-6 flex min-w-0 flex-wrap items-center gap-2.5">
-        <Icon aria-hidden="true" className="size-5 shrink-0 text-primary" />
-        <h2 className="min-w-0 text-lg font-semibold tracking-tight wrap-break-word sm:text-xl">
-          {root.name}
-        </h2>
-        {root.effectiveVisibility === 'private' ? (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-accent px-2 py-0.5 text-xs font-medium text-primary">
-            <LockKeyhole aria-hidden="true" className="size-3" />
-            私有
-          </span>
+      <div className="mb-5 flex min-w-0 flex-wrap items-center justify-between gap-2.5 sm:mb-6">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <Icon aria-hidden="true" className="size-5 shrink-0 text-primary" />
+          <h2 className="min-w-0 text-lg font-semibold tracking-tight wrap-break-word sm:text-xl">
+            {root.name}
+          </h2>
+          {root.effectiveVisibility === 'private' ? (
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-primary/25 bg-accent px-2 py-0.5 text-xs font-medium text-primary">
+              <LockKeyhole aria-hidden="true" className="size-3" />
+              私有
+            </span>
+          ) : null}
+        </div>
+        {actions.authed && actions.onCreate ? (
+          <CategoryAddButton
+            label={`添加书签到「${root.name}」`}
+            onPreload={actions.onPreloadEditor}
+            onClick={() => actions.onCreate?.(root.id)}
+          />
         ) : null}
       </div>
       <div className="space-y-7 sm:space-y-8">
@@ -138,6 +147,13 @@ function CategoryGroup({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {!direct && actions.authed && actions.onCreate ? (
+            <CategoryAddButton
+              label={`添加书签到「${category.name}」`}
+              onPreload={actions.onPreloadEditor}
+              onClick={() => actions.onCreate?.(category.id)}
+            />
+          ) : null}
           {canReorder ? (
             <SortModeToggle active={sortMode} onToggle={() => setSortMode((prev) => !prev)} />
           ) : null}
@@ -156,6 +172,15 @@ function CategoryGroup({
         reorderable
         sortMode={sortMode && canReorder}
         emptyMessage="这个分类还没有网站。"
+        emptyAction={
+          actions.authed && actions.onCreate
+            ? {
+                label: `添加到「${category.name}」`,
+                onPreload: actions.onPreloadEditor,
+                onClick: () => actions.onCreate?.(category.id),
+              }
+            : undefined
+        }
       />
     </section>
   );

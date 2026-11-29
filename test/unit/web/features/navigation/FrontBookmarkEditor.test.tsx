@@ -185,3 +185,57 @@ it('卸载编辑器取消图标补全，迟到结果不再发起书签保存', a
   );
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it('新建模式传入 defaultCategoryId 时自动预选对应分类并提交', async () => {
+  const onSubmit = vi.fn<(input: BookmarkInput) => Promise<void>>().mockResolvedValue();
+  const categories = [
+    {
+      id: 1,
+      parentId: null,
+      systemKey: null,
+      name: '工程工具',
+      slug: 'tools',
+      icon: null,
+      sortOrder: 1,
+      bookmarkCount: 1,
+      visibility: 'public' as const,
+      effectiveVisibility: 'public' as const,
+    },
+    {
+      id: 2,
+      parentId: 1,
+      systemKey: null,
+      name: '开发文档',
+      slug: 'dev',
+      icon: null,
+      sortOrder: 2,
+      bookmarkCount: 0,
+      visibility: 'public' as const,
+      effectiveVisibility: 'public' as const,
+    },
+  ];
+  app = await mount(
+    <FrontBookmarkEditor
+      open
+      defaultCategoryId={2}
+      categories={categories}
+      tags={[]}
+      onClose={vi.fn()}
+      onSubmit={onSubmit}
+    />,
+  );
+  expect(app.container.querySelector('#bookmark-category')?.textContent).toContain('开发文档');
+  await fill(
+    app.container.querySelector<HTMLInputElement>('#bookmark-url')!,
+    'https://docs.example.com',
+  );
+  await fill(app.container.querySelector<HTMLInputElement>('#bookmark-title')!, '示例文档');
+  await submit();
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: '示例文档',
+      url: 'https://docs.example.com',
+      categoryId: 2,
+    }),
+  );
+});

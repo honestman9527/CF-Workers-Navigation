@@ -40,6 +40,9 @@ vi.mock('@nav/api/client', () => ({
     getCategories: vi.fn(),
     getTags: vi.fn(),
     getPublicSettings: vi.fn(),
+    getSettings: vi.fn(),
+    createBookmark: vi.fn(),
+    getFavicon: vi.fn(),
     updateBookmark: vi.fn(),
     copyBookmark: vi.fn(),
     reorderBookmarks: vi.fn(),
@@ -118,6 +121,17 @@ beforeEach(() => {
     backgroundImageUrl: '',
     backgroundImageEnabled: false,
   });
+  vi.mocked(api.getSettings).mockResolvedValue({
+    searchEngines: [],
+    defaultEngineId: 'google',
+    faviconProxyEnabled: false,
+    faviconProxyUrl: '',
+    backgroundImageUrl: '',
+    backgroundImageEnabled: false,
+    defaultCategoryVisibility: 'public',
+    defaultBookmarkVisibility: 'public',
+  });
+  vi.mocked(api.getFavicon).mockResolvedValue({ url: '', iconUrl: '', source: 'none' });
   vi.mocked(api.getBookmarks).mockImplementation(async (options) => ({
     items:
       options?.category === 'uncategorized'
@@ -703,4 +717,63 @@ it('登录后可在分类内开启排序模式、前移/后移、一键按名称
   // 一键按名称排序
   await click(buttonWithText(toolsAdmin, '按最新添加'));
   expect(api.reorderBookmarks).toHaveBeenLastCalledWith([2, 1]);
+});
+
+it('登录后可在分类或未分类下直接点击添加并自动预选对应分类，顶栏添加继承当前分类', async () => {
+  vi.useRealTimers();
+  vi.mocked(api.createBookmark).mockImplementation(async (input) => ({
+    ...item(88, input.title),
+    url: input.url,
+    categoryId: input.categoryId ?? null,
+    visibility: input.visibility ?? 'public',
+    effectiveVisibility: input.visibility ?? 'public',
+    tags: input.tags ?? [],
+  }));
+
+  // 访客不渲染分类内添加按钮
+  auth.authed = false;
+  app = await mount(<Host initial={{ category: '工具' }} />);
+  expect(app.container.querySelector('[aria-label^="添加书签到"]')).toBeNull();
+  await app.cleanup();
+
+  // 登录态：二级分类内直接添加自动预选该二级分类
+  auth.authed = true;
+  app = await mount(<Host initial={{ category: '工具' }} />);
+  const addDev = app.container.querySelector<HTMLElement>('[aria-label="添加书签到「开发」"]')!;
+  expect(addDev).not.toBeNull();
+  await click(addDev);
+  await act(() => vi.dynamicImportSettled());
+  await act(async () => {});
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.querySelector('#bookmark-category')?.textContent).toContain('开发');
+  await fill(dialog.querySelector<HTMLInputElement>('#bookmark-url')!, 'https://dev.example.com');
+  await fill(dialog.querySelector<HTMLInputElement>('#bookmark-title')!, '开发站点');
+  await click(buttonWithText(dialog, '保存书签'));
+  expect(api.createBookmark).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: '开发站点',
+      url: 'https://dev.example.com',
+      categoryId: 2,
+    }),
+  );
+
+  // 顶栏「添加书签」默认继承当前浏览一级分类「工具」
+  const headerAdd = buttonWithText(app.container, '添加书签');
+  await click(headerAdd);
+  await act(async () => {});
+  const dialog2 = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog2.querySelector('#bookmark-category')?.textContent).toContain('工具');
+  await click(buttonWithText(dialog2, '取消'));
+
+  // 未分类视图直接添加自动预选「未分类」(categoryId: null)
+  await click(
+    buttonWithText(app.container.querySelector('[aria-label="分类导航"]') as HTMLElement, '未分类'),
+  );
+  const addUncat = app.container.querySelector<HTMLElement>('[aria-label="添加书签到未分类"]')!;
+  expect(addUncat).not.toBeNull();
+  await click(addUncat);
+  await act(async () => {});
+  const dialog3 = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog3.querySelector('#bookmark-category')?.textContent).toContain('未分类');
 });

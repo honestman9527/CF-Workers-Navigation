@@ -18,6 +18,7 @@ import {
   Inbox,
   LockKeyhole,
   Pencil,
+  Plus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -42,6 +43,8 @@ export type BookmarkActions = {
   tags?: Tag[];
   activeTag?: string;
   cache: BookmarkFeedCache;
+  onCreate?: (categoryId: number | null) => void;
+  onPreloadEditor?: () => void;
   onEdit: (bookmark: Bookmark) => void;
   onCopy: (bookmark: Bookmark, categoryId: number | null) => Promise<boolean> | void;
   onDelete?: (bookmark: Bookmark) => void;
@@ -50,6 +53,31 @@ export type BookmarkActions = {
   onNotice?: (message: string) => void;
   onUnauthorized?: () => void;
 };
+
+export function CategoryAddButton({
+  label,
+  onPreload,
+  onClick,
+}: {
+  label: string;
+  onPreload?: () => void;
+  onClick: () => void;
+}) {
+  return (
+    <FrontButton
+      tone="subtle"
+      aria-label={label}
+      title={label}
+      onPointerEnter={onPreload}
+      onFocus={onPreload}
+      onClick={onClick}
+      className="min-h-8 gap-1 rounded-lg px-2.5 text-xs text-primary pointer-coarse:min-h-11"
+    >
+      <Plus aria-hidden="true" className="size-3.5" />
+      <span>添加</span>
+    </FrontButton>
+  );
+}
 
 function isTagSelected(tagName: string, activeTag?: string, allTags?: Tag[]): boolean {
   if (!activeTag) return false;
@@ -139,6 +167,7 @@ export function FeedContent({
   reorderable = false,
   sortMode = false,
   emptyMessage = '这里还没有网站',
+  emptyAction,
 }: {
   feed: BookmarkFeed;
   actions: BookmarkActions;
@@ -147,6 +176,7 @@ export function FeedContent({
   reorderable?: boolean;
   sortMode?: boolean;
   emptyMessage?: string;
+  emptyAction?: { label: string; onClick: () => void; onPreload?: () => void };
 }) {
   const compact = actions.density === 'compact';
   const gridClass = compact
@@ -548,7 +578,21 @@ export function FeedContent({
         </ListTag>
       ) : null}
       {feed.loaded && feed.items.length === 0 ? (
-        <p className="py-3 text-sm text-muted-foreground">{emptyMessage}</p>
+        <div className="flex flex-wrap items-center gap-3 py-3">
+          <p className="text-sm text-muted-foreground">{emptyMessage}</p>
+          {emptyAction ? (
+            <FrontButton
+              tone="subtle"
+              onPointerEnter={emptyAction.onPreload}
+              onFocus={emptyAction.onPreload}
+              onClick={emptyAction.onClick}
+              className="min-h-9 gap-1.5 rounded-lg px-3 text-xs text-primary pointer-coarse:min-h-11"
+            >
+              <Plus aria-hidden="true" className="size-3.5" />
+              <span>{emptyAction.label}</span>
+            </FrontButton>
+          ) : null}
+        </div>
       ) : null}
       {feed.error ? (
         <div
@@ -649,6 +693,13 @@ export function BookmarkSection({
               清除搜索与筛选
             </FrontButton>
           ) : null}
+          {!searching && selectedSlug === 'uncategorized' && actions.authed && actions.onCreate ? (
+            <CategoryAddButton
+              label="添加书签到未分类"
+              onPreload={actions.onPreloadEditor}
+              onClick={() => actions.onCreate?.(null)}
+            />
+          ) : null}
           {canReorder ? (
             <SortModeToggle active={sortMode} onToggle={() => setSortMode((prev) => !prev)} />
           ) : null}
@@ -723,6 +774,15 @@ export function BookmarkSection({
         sortMode={sortMode && canReorder}
         emptyMessage={
           searching ? '没有找到匹配的网站，请调整关键词或筛选。' : '这个分类还没有网站。'
+        }
+        emptyAction={
+          !searching && selectedSlug === 'uncategorized' && actions.authed && actions.onCreate
+            ? {
+                label: '添加到未分类',
+                onPreload: actions.onPreloadEditor,
+                onClick: () => actions.onCreate?.(null),
+              }
+            : undefined
         }
       />
     </section>

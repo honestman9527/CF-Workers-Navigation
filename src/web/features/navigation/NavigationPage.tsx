@@ -75,6 +75,11 @@ const FrontCategoryDrawer = lazy(() =>
 );
 const openLink = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
 
+type EditorState =
+  | { kind: 'new'; categoryId: number | null }
+  | { kind: 'edit'; bookmark: Bookmark }
+  | null;
+
 /** 认证身份变化时立即卸载全部列表、索引与编辑草稿。 */
 export function NavigationPage() {
   const auth = useAuthContext();
@@ -131,7 +136,7 @@ function NavigationSurface() {
     }
     return cache;
   });
-  const [editor, setEditor] = useState<Bookmark | 'new' | null>(null);
+  const [editor, setEditor] = useState<EditorState>(null);
   const [pendingTrash, setPendingTrash] = useState<Bookmark | null>(null);
   const [notice, setNotice] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
@@ -368,8 +373,25 @@ function NavigationSurface() {
       if (alive.current) setNotice(message);
     },
   });
+  const currentDefaultCategoryId = useMemo(() => {
+    if (search.category === 'uncategorized' || fallbackUncategorized) return null;
+    if (search.category) {
+      const matched = categories.data?.find((item) => item.slug === search.category);
+      if (matched) return matched.id;
+    }
+    return browse.root?.id ?? null;
+  }, [search.category, fallbackUncategorized, categories.data, browse.root]);
+
+  const preloadEditor = useCallback(() => {
+    void loadFrontBookmarkEditor();
+  }, []);
+
+  const openCreateBookmark = useCallback((categoryId: number | null) => {
+    setEditor({ kind: 'new', categoryId });
+  }, []);
+
   async function saveBookmark(value: BookmarkInput) {
-    await mutations.save(value, editor && editor !== 'new' ? editor.id : undefined);
+    await mutations.save(value, editor?.kind === 'edit' ? editor.bookmark.id : undefined);
   }
   async function confirmTrashBookmark() {
     if (!pendingTrash) return;
@@ -383,7 +405,9 @@ function NavigationSurface() {
     tags: tags.data ?? [],
     activeTag: search.tag,
     cache: feedCache,
-    onEdit: setEditor,
+    onCreate: openCreateBookmark,
+    onPreloadEditor: preloadEditor,
+    onEdit: (bookmark) => setEditor({ kind: 'edit', bookmark }),
     onCopy: (bookmark, categoryId) => mutations.copyToCategory(bookmark, categoryId),
     onDelete: (bookmark) => setPendingTrash(bookmark),
     onSelectTag: selectTagByName,
@@ -483,9 +507,9 @@ function NavigationSurface() {
           {auth.authed ? (
             <FrontButton
               tone="subtle"
-              onPointerEnter={() => void loadFrontBookmarkEditor()}
-              onFocus={() => void loadFrontBookmarkEditor()}
-              onClick={() => setEditor('new')}
+              onPointerEnter={preloadEditor}
+              onFocus={preloadEditor}
+              onClick={() => openCreateBookmark(currentDefaultCategoryId)}
               className="size-10 min-h-10 p-0 text-primary sm:w-auto sm:px-3"
             >
               <Plus className="size-4" />
@@ -802,9 +826,9 @@ function NavigationSurface() {
               {auth.authed ? (
                 <FrontButton
                   tone="primary"
-                  onPointerEnter={() => void loadFrontBookmarkEditor()}
-                  onFocus={() => void loadFrontBookmarkEditor()}
-                  onClick={() => setEditor('new')}
+                  onPointerEnter={preloadEditor}
+                  onFocus={preloadEditor}
+                  onClick={() => openCreateBookmark(currentDefaultCategoryId)}
                   className="hidden min-h-10 px-4 lg:inline-flex"
                 >
                   <Plus aria-hidden="true" className="size-4" />
@@ -1112,7 +1136,7 @@ function NavigationSurface() {
             onSelectCategory={selectCategory}
             onSelectTag={selectTagFilter}
             onOpenBookmark={openLink}
-            onCreateBookmark={() => setEditor('new')}
+            onCreateBookmark={() => openCreateBookmark(currentDefaultCategoryId)}
             onAdmin={goAdmin}
             onLogin={goLogin}
             onUnauthorized={unauthorized}
@@ -1145,7 +1169,8 @@ function NavigationSurface() {
         >
           <FrontBookmarkEditor
             open
-            bookmark={editor === 'new' ? undefined : editor}
+            bookmark={editor.kind === 'edit' ? editor.bookmark : undefined}
+            defaultCategoryId={editor.kind === 'new' ? editor.categoryId : null}
             onClose={() => setEditor(null)}
             onSubmit={saveBookmark}
             categories={categories.data ?? []}
