@@ -3,6 +3,8 @@ import type { Bookmark, Tag } from '@shared/api/types';
 
 import { Dialog } from '@base-ui/react/dialog';
 import {
+  DEFAULT_CUSTOM_PALETTE_COLOR,
+  deriveCustomPaletteTokens,
   PALETTE_OPTIONS,
   type Palette,
   type ResolvedTheme,
@@ -166,6 +168,7 @@ export function CommandPalette({
   setTheme,
   palette,
   setPalette,
+  customPaletteColor = DEFAULT_CUSTOM_PALETTE_COLOR,
   density,
   setDensity,
   authed,
@@ -193,6 +196,7 @@ export function CommandPalette({
   setTheme: (theme: Theme) => void;
   palette: Palette;
   setPalette: (palette: Palette) => void;
+  customPaletteColor?: string;
   density: ViewDensity;
   setDensity: (density: ViewDensity) => void;
   authed: boolean;
@@ -506,6 +510,21 @@ export function CommandPalette({
         },
       });
     }
+    if (matches('主题色 自定义', 'custom', '配色', 'palette', 'color')) {
+      const customTokens = deriveCustomPaletteTokens(customPaletteColor);
+      appearanceEntries.push({
+        id: 'palette-custom',
+        group: 'appearance',
+        title: '主题色：自定义',
+        subtitle: isDark ? customTokens.darkPrimary : customTokens.lightPrimary,
+        swatch: isDark ? customTokens.darkPrimary : customTokens.lightPrimary,
+        active: palette === 'custom',
+        onSelect: () => {
+          setPalette('custom');
+          onOpenChange(false);
+        },
+      });
+    }
 
     if (matches('舒适卡片视图', '舒适', 'density', 'comfortable')) {
       appearanceEntries.push({
@@ -555,6 +574,7 @@ export function CommandPalette({
     onToggleSidebar,
     theme,
     palette,
+    customPaletteColor,
     density,
     isDark,
     onOpenBookmark,

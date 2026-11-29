@@ -1,6 +1,6 @@
 import type { PublicSettings } from '@shared/api/types';
 
-import { clampBgOverlayOpacity } from '@shared';
+import { clampBgBlur, clampBgOverlayOpacity } from '@shared';
 import { useLayoutEffect } from 'react';
 
 /** 校验并转义自定义背景图片 URL，防止非 HTTP(S) 协议或引号/括号破坏 CSS 变量。 */
@@ -19,10 +19,14 @@ function safeCssBackgroundUrl(raw: string | undefined): string | null {
 
 /**
  * 把设置里的背景图片应用到全局（html 元素上的 `has-background` class + `--bg-image` 变量），
- * 并配合固定遮罩浓度 `--bg-overlay-opacity` 与背景模糊保障卡片文字可读性，样式见 `src/web/styles.css`。
+ * 并配合遮罩浓度 `--bg-overlay-opacity` 与背景模糊 `--bg-blur` 保障卡片文字可读性，样式见 `src/web/styles.css`。
  * 卸载或禁用/清空时恢复纯色 Slate 表面。
  */
-export function useBackground(settings: PublicSettings | null, overlayOpacity?: number) {
+export function useBackground(
+  settings: PublicSettings | null,
+  overlayOpacity?: number,
+  bgBlur?: number,
+) {
   useLayoutEffect(() => {
     const root = document.documentElement;
     const cssUrl = settings?.backgroundImageEnabled
@@ -37,6 +41,9 @@ export function useBackground(settings: PublicSettings | null, overlayOpacity?: 
           String(clampBgOverlayOpacity(overlayOpacity)),
         );
       }
+      if (bgBlur !== undefined) {
+        root.style.setProperty('--bg-blur', `${clampBgBlur(bgBlur)}px`);
+      }
       root.classList.add('has-background');
     } else {
       root.style.removeProperty('--bg-image');
@@ -47,5 +54,5 @@ export function useBackground(settings: PublicSettings | null, overlayOpacity?: 
       root.style.removeProperty('--bg-image');
       root.classList.remove('has-background');
     };
-  }, [settings, overlayOpacity]);
+  }, [settings, overlayOpacity, bgBlur]);
 }

@@ -2,22 +2,36 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ADMIN_SIDEBAR_STORAGE_KEY,
+  BG_BLUR_STORAGE_KEY,
+  clampBgBlur,
   clampBgOverlayOpacity,
+  contrastRatio,
+  contrastTextForHex,
+  CUSTOM_PALETTE_COLOR_STORAGE_KEY,
   DEFAULT_ADMIN_SIDEBAR_OPEN,
+  DEFAULT_BG_BLUR,
   DEFAULT_BG_OVERLAY_OPACITY,
+  DEFAULT_CUSTOM_PALETTE_COLOR,
   DEFAULT_FRONT_SIDEBAR_OPEN,
   DEFAULT_PALETTE,
   DEFAULT_THEME,
   DEFAULT_VIEW_DENSITY,
+  deriveCustomPaletteTokens,
   FRONT_SIDEBAR_STORAGE_KEY,
   isPalette,
+  isValidHexColor,
   isViewDensity,
+  MAX_BG_BLUR,
   MAX_BG_OVERLAY_OPACITY,
+  MIN_BG_BLUR,
   MIN_BG_OVERLAY_OPACITY,
+  normalizeHexColor,
   PALETTE_OPTIONS,
   PALETTE_STORAGE_KEY,
+  parseBgBlur,
   parseBgOverlayOpacity,
   parseSidebarOpen,
+  resolveCustomPaletteColor,
   resolvePalettePreference,
   resolveTheme,
   resolveThemePreference,
@@ -98,5 +112,39 @@ describe('appearance preference contract', () => {
     expect(parseSidebarOpen('invalid')).toBe(true);
     expect(parseSidebarOpen('true')).toBe(true);
     expect(parseSidebarOpen('false')).toBe(false);
+  });
+
+  it('supports custom palette hex normalization and accessible contrast derivation', () => {
+    expect(isPalette('custom')).toBe(true);
+    expect(resolvePalettePreference(reader({ [PALETTE_STORAGE_KEY]: 'custom' }))).toBe('custom');
+    expect(isValidHexColor('#abc')).toBe(true);
+    expect(isValidHexColor('12ab34')).toBe(true);
+    expect(isValidHexColor('zzzzzz')).toBe(false);
+    expect(normalizeHexColor(' #F0A ')).toBe('#ff00aa');
+    expect(normalizeHexColor('invalid')).toBe(DEFAULT_CUSTOM_PALETTE_COLOR);
+    expect(
+      resolveCustomPaletteColor(reader({ [CUSTOM_PALETTE_COLOR_STORAGE_KEY]: '#0ea5e9' })),
+    ).toBe('#0ea5e9');
+    expect(contrastTextForHex('#fde047')).toBe('#0b0f19');
+    expect(contrastTextForHex('#312e81')).toBe('#ffffff');
+
+    const darkInputTokens = deriveCustomPaletteTokens('#1e1b4b');
+    expect(contrastRatio(darkInputTokens.darkPrimary, '#0b0f19')).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(darkInputTokens.lightPrimary, darkInputTokens.lightForeground),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('clamps and parses background blur within 0–32px', () => {
+    expect(DEFAULT_BG_BLUR).toBe(12);
+    expect(BG_BLUR_STORAGE_KEY).toBe('nav-bg-blur');
+    expect(clampBgBlur(-5)).toBe(MIN_BG_BLUR);
+    expect(clampBgBlur(80)).toBe(MAX_BG_BLUR);
+    expect(clampBgBlur(15.6)).toBe(16);
+    expect(clampBgBlur(Number.NaN)).toBe(DEFAULT_BG_BLUR);
+    expect(parseBgBlur(null)).toBe(DEFAULT_BG_BLUR);
+    expect(parseBgBlur('')).toBe(DEFAULT_BG_BLUR);
+    expect(parseBgBlur('24')).toBe(24);
+    expect(parseBgBlur('99')).toBe(MAX_BG_BLUR);
   });
 });

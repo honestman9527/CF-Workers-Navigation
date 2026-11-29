@@ -1,6 +1,12 @@
 import type { Settings } from '@shared/api/types';
 
-import { PALETTE_STORAGE_KEY, THEME_STORAGE_KEY, VIEW_DENSITY_STORAGE_KEY } from '@shared';
+import {
+  BG_BLUR_STORAGE_KEY,
+  CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+  PALETTE_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  VIEW_DENSITY_STORAGE_KEY,
+} from '@shared';
 import { createStore, Provider } from 'jotai';
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
@@ -10,6 +16,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '@nav/api/client';
 import { SettingsTab } from '@nav/features/admin/SettingsTab';
 import {
+  bgBlurAtom,
+  customPaletteColorAtom,
   paletteAtom,
   settingsStateAtom,
   themeAtom,
@@ -60,6 +68,8 @@ beforeEach(async () => {
   document.documentElement.classList.remove('dark', 'light');
   delete document.documentElement.dataset.palette;
   document.documentElement.style.removeProperty('--bg-overlay-opacity');
+  document.documentElement.style.removeProperty('--bg-blur');
+  document.documentElement.style.removeProperty('--custom-primary');
   vi.mocked(api.getSettings).mockResolvedValue(saved);
   container = document.createElement('div');
   document.body.append(container);
@@ -206,4 +216,35 @@ it('同时修改服务端与本机偏好且服务端保存失败时，不提前�
   expect(container.textContent).toContain('保存失败');
   expect(store.get(paletteAtom)).toBe('indigo');
   expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBeNull();
+});
+
+it('自定义配色方案与背景模糊程度支持实时预览、撤销回滚与保存持久化', async () => {
+  await render();
+
+  // 切换到自定义配色并修改 Hex 与背景模糊滑块
+  await click('自定义');
+  expect(document.documentElement.dataset.palette).toBe('custom');
+  await change('local-custom-palette-hex', '#ec4899');
+  expect(document.documentElement.style.getPropertyValue('--custom-primary')).toBe('#ec4899');
+
+  await change('local-bg-blur', '24');
+  expect(document.documentElement.style.getPropertyValue('--bg-blur')).toBe('24px');
+  expect(localStorage.getItem(BG_BLUR_STORAGE_KEY)).toBeNull();
+
+  // 撤销恢复默认值
+  await click('撤销修改');
+  expect(document.documentElement.dataset.palette).toBe('indigo');
+  expect(document.documentElement.style.getPropertyValue('--bg-blur')).toBe('12px');
+
+  // 再次修改并保存，写入 store 与 localStorage
+  await click('自定义');
+  await change('local-custom-palette-hex', '#7c3aed');
+  await change('local-bg-blur', '20');
+  await click('保存设置');
+  expect(api.updateSettings).not.toHaveBeenCalled();
+  expect(store.get(paletteAtom)).toBe('custom');
+  expect(store.get(customPaletteColorAtom)).toBe('#7c3aed');
+  expect(store.get(bgBlurAtom)).toBe(20);
+  expect(localStorage.getItem(CUSTOM_PALETTE_COLOR_STORAGE_KEY)).toBe('#7c3aed');
+  expect(localStorage.getItem(BG_BLUR_STORAGE_KEY)).toBe('20');
 });

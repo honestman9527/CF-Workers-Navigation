@@ -5,7 +5,7 @@ import { act, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { AdminPage } from '@nav/features/admin/AdminPage';
-import { paletteAtom, themeAtom } from '@nav/features/settings/store';
+import { customPaletteColorAtom, paletteAtom, themeAtom } from '@nav/features/settings/store';
 
 import { click, mount } from '../../render';
 
@@ -260,4 +260,15 @@ it('后台外观菜单支持切换 4 套主题色并同步到根节点', async (
   await click(menuItem('玫瑰暮霞'));
   expect(store.get(paletteAtom)).toBe('rose');
   expect(document.documentElement.dataset.palette).toBe('rose');
+
+  await openAppearanceMenu();
+  await click(menuItem('自定义'));
+  expect(store.get(paletteAtom)).toBe('custom');
+  expect(document.documentElement.dataset.palette).toBe('custom');
+  const swatchBtn = document.querySelector<HTMLButtonElement>(
+    '[aria-label="选择自定义色 #7c3aed"]',
+  )!;
+  await click(swatchBtn);
+  expect(store.get(customPaletteColorAtom)).toBe('#7c3aed');
+  expect(document.documentElement.style.getPropertyValue('--custom-primary')).toBe('#7c3aed');
 });

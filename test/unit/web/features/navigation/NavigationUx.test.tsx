@@ -4,7 +4,13 @@ import type { NavigationSearch } from '@nav/features/navigation/search';
 // @vitest-environment jsdom
 import type { Bookmark, Category } from '@shared/api/types';
 
-import { FRONT_SIDEBAR_STORAGE_KEY, PALETTE_STORAGE_KEY, VIEW_DENSITY_STORAGE_KEY } from '@shared';
+import {
+  BG_BLUR_STORAGE_KEY,
+  CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+  FRONT_SIDEBAR_STORAGE_KEY,
+  PALETTE_STORAGE_KEY,
+  VIEW_DENSITY_STORAGE_KEY,
+} from '@shared';
 import { Provider, createStore } from 'jotai';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -12,7 +18,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '@nav/api/client';
 import { NavigationPage } from '@nav/features/navigation/NavigationPage';
 import {
+  bgBlurAtom,
   bgOverlayOpacityAtom,
+  customPaletteColorAtom,
   frontSidebarOpenAtom,
   paletteAtom,
   viewDensityAtom,
@@ -552,4 +560,46 @@ it('跨标签页 storage 事件同步侧边栏折叠状态与主题色，并安�
   );
   expect(store.get(paletteAtom)).toBe('rose');
   expect(document.documentElement.dataset.palette).toBe('rose');
+
+  await act(() => {
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: PALETTE_STORAGE_KEY,
+        newValue: 'custom',
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+        newValue: '#16a34a',
+      }),
+    );
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: BG_BLUR_STORAGE_KEY,
+        newValue: '24',
+      }),
+    );
+  });
+  expect(store.get(paletteAtom)).toBe('custom');
+  expect(store.get(customPaletteColorAtom)).toBe('#16a34a');
+  expect(store.get(bgBlurAtom)).toBe(24);
+  expect(document.documentElement.style.getPropertyValue('--custom-primary')).toBe('#16a34a');
+  expect(document.documentElement.style.getPropertyValue('--bg-blur')).toBe('24px');
+});
+
+it('前台外观浮层支持自定义配色预设色点与取色器切换并实时更新自定义变量', async () => {
+  vi.useRealTimers();
+  const store = createStore();
+  app = await mount(<Host store={store} />);
+  const trigger = app.container.querySelector<HTMLButtonElement>('[aria-label="外观与主题设置"]')!;
+  await click(trigger);
+  const swatchBtn = document.querySelector<HTMLButtonElement>(
+    '[aria-label="选择自定义色 #7c3aed"]',
+  )!;
+  await click(swatchBtn);
+  expect(store.get(paletteAtom)).toBe('custom');
+  expect(store.get(customPaletteColorAtom)).toBe('#7c3aed');
+  expect(document.documentElement.dataset.palette).toBe('custom');
+  expect(document.documentElement.style.getPropertyValue('--custom-primary')).toBe('#7c3aed');
 });

@@ -92,9 +92,12 @@ function NavigationSurface() {
   const {
     palette,
     setPalette,
+    customPaletteColor,
+    setCustomPaletteColor,
     density,
     setDensity,
     bgOverlayOpacity,
+    bgBlur,
     frontSidebarOpen: sidebarOpen,
     setFrontSidebarOpen: setSidebarOpen,
   } = useAppearance();
@@ -196,7 +199,7 @@ function NavigationSurface() {
     error: settingsError,
     retry: retrySettings,
   } = useSettings(unauthorized);
-  useBackground(settings, bgOverlayOpacity);
+  useBackground(settings, bgOverlayOpacity, bgBlur);
   const loadCategories = useCallback((signal: AbortSignal) => api.getCategories(signal), []);
   const loadTags = useCallback((signal: AbortSignal) => api.getTags(signal), []);
   const categories = useApiData(loadCategories, {
@@ -523,6 +526,8 @@ function NavigationSurface() {
             setTheme={setTheme}
             palette={palette}
             setPalette={setPalette}
+            customPaletteColor={customPaletteColor}
+            setCustomPaletteColor={setCustomPaletteColor}
             authed={auth.authed}
             loggingOut={loggingOut}
             onLogout={() => void logout()}
@@ -687,6 +692,8 @@ function NavigationSurface() {
                   setTheme={setTheme}
                   palette={palette}
                   setPalette={setPalette}
+                  customPaletteColor={customPaletteColor}
+                  setCustomPaletteColor={setCustomPaletteColor}
                   side="top"
                   align="end"
                   showTooltip
@@ -722,6 +729,8 @@ function NavigationSurface() {
                 setTheme={setTheme}
                 palette={palette}
                 setPalette={setPalette}
+                customPaletteColor={customPaletteColor}
+                setCustomPaletteColor={setCustomPaletteColor}
                 side="right"
                 align="end"
                 showTooltip
@@ -1101,6 +1110,8 @@ function NavigationSurface() {
             setTheme={setTheme}
             palette={palette}
             setPalette={setPalette}
+            customPaletteColor={customPaletteColor}
+            setCustomPaletteColor={setCustomPaletteColor}
             authed={auth.authed}
             loggingOut={loggingOut}
             onAdmin={goAdmin}
@@ -1128,6 +1139,7 @@ function NavigationSurface() {
             setTheme={setTheme}
             palette={palette}
             setPalette={setPalette}
+            customPaletteColor={customPaletteColor}
             density={density}
             setDensity={setDensity}
             authed={auth.authed}

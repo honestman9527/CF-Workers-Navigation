@@ -1,6 +1,7 @@
 import {
   ADMIN_SIDEBAR_STORAGE_KEY,
   DEFAULT_ADMIN_SIDEBAR_OPEN,
+  deriveCustomPaletteTokens,
   PALETTE_OPTIONS,
   parseSidebarOpen,
   type Theme,
@@ -124,7 +125,7 @@ function AdminSidebarContent({
 }) {
   const { open, isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const { theme, resolvedTheme, setTheme } = themeSettings;
-  const { palette, setPalette } = appearance;
+  const { palette, setPalette, customPaletteColor, setCustomPaletteColor } = appearance;
   const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
   const handleThemeChange = (next: Theme) => {
     runViewTransition(() => setTheme(next), {
@@ -133,7 +134,17 @@ function AdminSidebarContent({
     });
   };
   const collapsed = !isMobile && !open;
-  const currentPaletteLabel = PALETTE_OPTIONS.find((item) => item.id === palette)?.label;
+  const isDark = resolvedTheme === 'dark';
+  const currentPaletteLabel =
+    palette === 'custom' ? '自定义' : PALETTE_OPTIONS.find((item) => item.id === palette)?.label;
+  const activeColorHex = (() => {
+    if (palette === 'custom') {
+      const tokens = deriveCustomPaletteTokens(customPaletteColor);
+      return isDark ? tokens.darkPrimary : tokens.lightPrimary;
+    }
+    const opt = PALETTE_OPTIONS.find((item) => item.id === palette) ?? PALETTE_OPTIONS[0];
+    return isDark ? opt.dark : opt.light;
+  })();
   const appearanceTooltip = currentPaletteLabel
     ? `外观与主题 · ${currentPaletteLabel}`
     : '外观与主题';
@@ -265,18 +276,44 @@ function AdminSidebarContent({
                   {appearanceTooltip}
                 </TooltipContent>
               </Tooltip>
-              <DropdownMenuContent side="right" align="end" sideOffset={10} className="w-48">
+              <DropdownMenuContent
+                side="right"
+                align="end"
+                sideOffset={10}
+                className="w-64 rounded-2xl p-2.5 shadow-2xl"
+              >
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>主题</DropdownMenuLabel>
+                  <div className="flex items-center justify-between px-1 pb-1.5">
+                    <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
+                      主题
+                    </DropdownMenuLabel>
+                    <span className="text-[11px] text-muted-foreground">
+                      {isDark ? '深色生效' : '浅色生效'}
+                    </span>
+                  </div>
                   <ThemeMenuOptions theme={theme} onThemeChange={handleThemeChange} />
                 </DropdownMenuGroup>
-                <DropdownMenuSeparator />
+                <DropdownMenuSeparator className="my-2.5" />
                 <DropdownMenuGroup>
-                  <DropdownMenuLabel>主题色</DropdownMenuLabel>
+                  <div className="flex items-center justify-between px-1 pb-1.5">
+                    <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
+                      主题色
+                    </DropdownMenuLabel>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground uppercase">
+                      <span
+                        aria-hidden="true"
+                        className="size-2 rounded-full ring-1 ring-black/10 forced-color-adjust-none dark:ring-white/15"
+                        style={{ backgroundColor: activeColorHex }}
+                      />
+                      {activeColorHex}
+                    </span>
+                  </div>
                   <PaletteMenuOptions
                     palette={palette}
                     resolvedTheme={resolvedTheme}
+                    customPaletteColor={customPaletteColor}
                     onPaletteChange={setPalette}
+                    onCustomColorChange={setCustomPaletteColor}
                   />
                 </DropdownMenuGroup>
               </DropdownMenuContent>
@@ -358,18 +395,44 @@ function AdminSidebarContent({
                     {appearanceTooltip}
                   </TooltipContent>
                 </Tooltip>
-                <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-48">
+                <DropdownMenuContent
+                  side="top"
+                  align="end"
+                  sideOffset={8}
+                  className="w-64 rounded-2xl p-2.5 shadow-2xl"
+                >
                   <DropdownMenuGroup>
-                    <DropdownMenuLabel>主题</DropdownMenuLabel>
+                    <div className="flex items-center justify-between px-1 pb-1.5">
+                      <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
+                        主题
+                      </DropdownMenuLabel>
+                      <span className="text-[11px] text-muted-foreground">
+                        {isDark ? '深色生效' : '浅色生效'}
+                      </span>
+                    </div>
                     <ThemeMenuOptions theme={theme} onThemeChange={handleThemeChange} />
                   </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
+                  <DropdownMenuSeparator className="my-2.5" />
                   <DropdownMenuGroup>
-                    <DropdownMenuLabel>主题色</DropdownMenuLabel>
+                    <div className="flex items-center justify-between px-1 pb-1.5">
+                      <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
+                        主题色
+                      </DropdownMenuLabel>
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground uppercase">
+                        <span
+                          aria-hidden="true"
+                          className="size-2 rounded-full ring-1 ring-black/10 forced-color-adjust-none dark:ring-white/15"
+                          style={{ backgroundColor: activeColorHex }}
+                        />
+                        {activeColorHex}
+                      </span>
+                    </div>
                     <PaletteMenuOptions
                       palette={palette}
                       resolvedTheme={resolvedTheme}
+                      customPaletteColor={customPaletteColor}
                       onPaletteChange={setPalette}
+                      onCustomColorChange={setCustomPaletteColor}
                     />
                   </DropdownMenuGroup>
                 </DropdownMenuContent>

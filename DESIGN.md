@@ -24,9 +24,9 @@ description: 温润中性 Slate 基底 + 低饱和现代主色（4 套可选主�
 | `--border-strong`         | `rgba(148, 163, 184, 0.42)` | `rgba(148, 163, 184, 0.28)` | 悬停态与强调边界                                                   |
 | `--destructive`           | `#dc2626`                   | `#f87171`                   | 删除、报错与危险操作                                               |
 
-### 4 套主题主色（`<html data-palette="indigo|emerald|amber|rose">`）
+### 4 套预设主题主色与自定义配色（`<html data-palette="indigo|emerald|amber|rose|custom">`）
 
-默认主题色为 `indigo`，由 `src/web/index.html` 内联脚本在首屏渲染前从 `localStorage` 同步恢复，避免闪烁。
+默认主题色为 `indigo`，由 `src/web/index.html` 内联脚本在首屏渲染前从 `localStorage` 同步恢复，避免闪烁。选择 `custom`（自定义配色）时，依据 `nav-custom-palette-color`（默认 `#0284c7`）结合 WCAG 2.1 相对亮度算法自动计算亮/暗两套主色、悬停色与前景色（暗色下自动提亮以确保与 `#0b0f19` 背景对比度 ≥ 4.5:1），并写入 `--custom-primary*` 变量。
 
 | `data-palette`   | 名称     | Light `--primary` / `--primary-hover` | Light `--primary-foreground` | Dark `--primary` / `--primary-hover` | Dark `--primary-foreground` |
 | ---------------- | -------- | ------------------------------------- | ---------------------------- | ------------------------------------ | --------------------------- |
@@ -34,16 +34,17 @@ description: 温润中性 Slate 基底 + 低饱和现代主色（4 套可选主�
 | `emerald`        | 翡翠森语 | `#059669` / `#047857`                 | `#ffffff`                    | `#34d399` / `#10b981`                | `#0b0f19`                   |
 | `amber`          | 暖珀微光 | `#d97706` / `#b45309`                 | `#ffffff`                    | `#fbbf24` / `#f59e0b`                | `#0b0f19`                   |
 | `rose`           | 玫瑰暮霞 | `#e11d48` / `#be123c`                 | `#ffffff`                    | `#fb7185` / `#f43f5e`                | `#0b0f19`                   |
+| `custom`         | 自定义   | 依据所选 Hex 与明暗对比度自动派生     | `#ffffff` / `#0b0f19`        | 自动校准对比度 ≥ 4.5:1               | `#ffffff` / `#0b0f19`       |
 
-- 暗色模式实心主色按钮统一使用深色文字 `#0b0f19`，常态与悬停态均满足 WCAG AA（≥ 4.5:1）对比度。
-- `--accent` 与 `--sidebar-accent` 基于当前主色按 `10%`（Light）/ `16%`（Dark）混合派生，保证导航选中态、命令面板高亮与标签徽章在 4 套配色下协调一致。
+- 暗色模式预设实心主色按钮统一使用深色文字 `#0b0f19`，常态与悬停态均满足 WCAG AA（≥ 4.5:1）对比度；自定义配色通过 `contrastTextForHex` 自动选取高对比度前景文字。
+- `--accent` 与 `--sidebar-accent` 基于当前主色按 `10%`（Light）/ `16%`（Dark）通过 `color-mix(in oklab, ...)` 混合派生，保证导航选中态、命令面板高亮与标签徽章在预设及自定义配色下协调一致。
 
 ### 自定义背景图可读性保护
 
 - 启用背景图片时，`<html class="has-background">` 固定平铺 `--bg-image`，并通过固定定位的 `html.has-background::before` 渲染保护遮罩层：
   - 遮罩底色随明暗模式切换（`--bg-overlay-rgb: 248 250 252` / `11 15 25`）；
   - 浓度由 `--bg-overlay-opacity` 控制（默认 `0.72`，支持用户在外观面板调节 `25%–95%`，持久化至 `nav-bg-overlay-opacity`）；
-  - 同步施加 `backdrop-filter: blur(12px)` 背景模糊，叠加卡片层的 `blur(16px)` 轻磨砂表面，确保任意壁纸下卡片文字与微章满足 WCAG AA 可读性。
+  - 背景模糊程度由 `--bg-blur` 控制（默认 `12px`，支持在外观面板调节 `0–32px`，持久化至 `nav-bg-blur`），叠加卡片层的 `blur(16px)` 轻磨砂表面，确保任意壁纸下卡片文字与微章满足 WCAG AA 可读性。
 
 ## 形状、层次与微交互
 

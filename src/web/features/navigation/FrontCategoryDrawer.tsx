@@ -27,6 +27,8 @@ export function FrontCategoryDrawer({
   setTheme,
   palette,
   setPalette,
+  customPaletteColor,
+  setCustomPaletteColor,
   authed,
   loggingOut,
   onAdmin,
@@ -47,6 +49,8 @@ export function FrontCategoryDrawer({
   setTheme: (theme: Theme) => void;
   palette: Palette;
   setPalette: (palette: Palette) => void;
+  customPaletteColor?: string;
+  setCustomPaletteColor?: (color: string) => void;
   authed: boolean;
   loggingOut: boolean;
   onAdmin: () => void;
@@ -133,6 +137,8 @@ export function FrontCategoryDrawer({
                   setTheme={setTheme}
                   palette={palette}
                   setPalette={setPalette}
+                  customPaletteColor={customPaletteColor}
+                  setCustomPaletteColor={setCustomPaletteColor}
                   side="top"
                   align="end"
                   triggerClassName="size-9 min-h-9 rounded-xl pointer-coarse:size-11"

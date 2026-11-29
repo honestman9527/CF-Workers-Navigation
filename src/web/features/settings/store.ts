@@ -1,9 +1,14 @@
 import type { PublicSettings } from '@shared/api/types';
 
 import {
+  BG_BLUR_STORAGE_KEY,
   BG_OVERLAY_OPACITY_STORAGE_KEY,
+  clampBgBlur,
   clampBgOverlayOpacity,
+  CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+  DEFAULT_BG_BLUR,
   DEFAULT_BG_OVERLAY_OPACITY,
+  DEFAULT_CUSTOM_PALETTE_COLOR,
   DEFAULT_FRONT_SIDEBAR_OPEN,
   DEFAULT_PALETTE,
   DEFAULT_THEME,
@@ -12,7 +17,9 @@ import {
   isPalette,
   isTheme,
   isViewDensity,
+  normalizeHexColor,
   PALETTE_STORAGE_KEY,
+  parseBgBlur,
   parseBgOverlayOpacity,
   parseSidebarOpen,
   THEME_STORAGE_KEY,
@@ -137,7 +144,7 @@ export const themeAtom = atomWithStorage<Theme>(THEME_STORAGE_KEY, DEFAULT_THEME
   getOnInit: true,
 });
 
-/** 主题色偏好：indigo | emerald | amber | rose。 */
+/** 主题色偏好：indigo | emerald | amber | rose | custom。 */
 export const paletteAtom = atomWithStorage<Palette>(
   PALETTE_STORAGE_KEY,
   DEFAULT_PALETTE,
@@ -145,6 +152,18 @@ export const paletteAtom = atomWithStorage<Palette>(
     DEFAULT_PALETTE,
     (raw) => (isPalette(raw) ? raw : DEFAULT_PALETTE),
     (value) => value,
+  ),
+  { getOnInit: true },
+);
+
+/** 自定义主题主色（Hex）：持久化到 localStorage，默认 #0284c7。 */
+export const customPaletteColorAtom = atomWithStorage<string>(
+  CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+  DEFAULT_CUSTOM_PALETTE_COLOR,
+  createResilientStorage<string>(
+    DEFAULT_CUSTOM_PALETTE_COLOR,
+    (raw) => normalizeHexColor(raw),
+    (value) => normalizeHexColor(value),
   ),
   { getOnInit: true },
 );
@@ -169,6 +188,18 @@ export const bgOverlayOpacityAtom = atomWithStorage<number>(
     DEFAULT_BG_OVERLAY_OPACITY,
     (raw) => parseBgOverlayOpacity(raw),
     (value) => String(clampBgOverlayOpacity(value)),
+  ),
+  { getOnInit: true },
+);
+
+/** 自定义壁纸模糊程度偏好：0–32px（默认 12px）。 */
+export const bgBlurAtom = atomWithStorage<number>(
+  BG_BLUR_STORAGE_KEY,
+  DEFAULT_BG_BLUR,
+  createResilientStorage<number>(
+    DEFAULT_BG_BLUR,
+    (raw) => parseBgBlur(raw),
+    (value) => String(clampBgBlur(value)),
   ),
   { getOnInit: true },
 );

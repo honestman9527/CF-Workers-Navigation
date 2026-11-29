@@ -206,6 +206,30 @@
   --sidebar-ring: #fb7185;
 }
 
+/* 自定义主题主色（由内联脚本与 useAppearance 按 WCAG 亮度派生高对比度 Token） */
+:root[data-palette='custom'],
+.light[data-palette='custom'] {
+  --primary: var(--custom-primary, #0284c7);
+  --primary-hover: var(--custom-primary-hover, #0369a1);
+  --primary-foreground: var(--custom-primary-fg, #ffffff);
+  --accent: color-mix(in oklab, var(--primary) 10%, transparent);
+  --ring: var(--primary);
+  --focus-ring: color-mix(in oklab, var(--primary) 45%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--primary) 10%, transparent);
+  --sidebar-ring: var(--primary);
+}
+
+.dark[data-palette='custom'] {
+  --primary: var(--custom-primary-dark, #38bdf8);
+  --primary-hover: var(--custom-primary-dark-hover, #0ea5e9);
+  --primary-foreground: var(--custom-primary-dark-fg, #0b0f19);
+  --accent: color-mix(in oklab, var(--primary) 16%, transparent);
+  --ring: var(--primary);
+  --focus-ring: color-mix(in oklab, var(--primary) 58%, transparent);
+  --sidebar-accent: color-mix(in oklab, var(--primary) 16%, transparent);
+  --sidebar-ring: var(--primary);
+}
+
 @theme inline {
   --font-sans:
     system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
@@ -895,6 +919,78 @@
   .native-progress:indeterminate::-moz-progress-bar {
     animation: native-progress-indeterminate var(--progress-bar-indeterminate-duration) infinite
       linear;
+  }
+  /* 品牌一致原生范围滑块：独立 WebKit 与 Firefox 伪元素规则，44px 触控高度与清晰焦点轮廓。 */
+  .appearance-slider {
+    --slider-track-size: 0.45rem;
+    --slider-thumb-size: 1.15rem;
+    --slider-track-radius: 9999px;
+    --slider-thumb-radius: 9999px;
+    --slider-track-color: color-mix(in oklab, var(--muted-foreground) 26%, var(--secondary));
+    --slider-fill-color: var(--primary);
+    --slider-thumb-color: var(--primary);
+    --slider-direction: to right;
+    --slider-progress: 50%;
+    appearance: none;
+    inline-size: 100%;
+    block-size: 2.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    cursor: pointer;
+    &:dir(rtl) {
+      --slider-direction: to left;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--slider-fill-color);
+      outline-offset: 2px;
+    }
+  }
+  .appearance-slider::-webkit-slider-runnable-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: linear-gradient(
+      var(--slider-direction),
+      var(--slider-fill-color) var(--slider-progress),
+      var(--slider-track-color) var(--slider-progress)
+    );
+  }
+  .appearance-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+    border: 2px solid var(--background);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
+    transition: transform 0.15s ease-out;
+  }
+  .appearance-slider:hover::-webkit-slider-thumb {
+    transform: scale(1.1);
+  }
+  .appearance-slider::-moz-range-track {
+    block-size: var(--slider-track-size);
+    border: 0;
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-track-color);
+  }
+  .appearance-slider::-moz-range-progress {
+    block-size: var(--slider-track-size);
+    border-radius: var(--slider-track-radius);
+    background: var(--slider-fill-color);
+  }
+  .appearance-slider::-moz-range-thumb {
+    inline-size: var(--slider-thumb-size);
+    block-size: var(--slider-thumb-size);
+    border: 2px solid var(--background);
+    border-radius: var(--slider-thumb-radius);
+    background: var(--slider-thumb-color);
+    box-shadow: 0 1px 4px rgb(15 23 42 / 0.25);
   }
 }
 
