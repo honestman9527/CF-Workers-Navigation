@@ -9,6 +9,10 @@ import {
   type BookmarkFeedCache,
   type FeedState,
 } from './bookmarkFeedCache';
+
+const FULL_PAGE_LIMIT = 100;
+const MAX_AUTO_PAGES = 100;
+
 const empty = {
   items: [],
   nextCursor: null,
@@ -18,7 +22,7 @@ const empty = {
   error: null,
 };
 
-/** 当前范围的游标资源；最近访问范围可恢复，取消的响应不能写入缓存。 */
+/** 当前范围的自动全量游标资源；最近访问范围可恢复，取消的响应不能写入缓存。 */
 export function useBookmarkFeed({
   category,
   categoryOnly,
@@ -92,7 +96,7 @@ export function useBookmarkFeed({
         categoryOnly,
         tag,
         untagged,
-        limit: cursor ? 24 : 12,
+        limit: FULL_PAGE_LIMIT,
         cursor,
       };
       return query
@@ -100,6 +104,91 @@ export function useBookmarkFeed({
         : api.getBookmarks(options, signal);
     },
     [category, categoryOnly, tag, untagged, query],
+  );
+
+  const drain = useCallback(
+    async (current: AbortController, seed: FeedState) => {
+      if (!enabled || current.signal.aborted || busy.current) return;
+      busy.current = true;
+      const isResume = Boolean(seed.loaded && seed.nextCursor);
+      if (isResume) {
+        publish({ ...seed, loading: false, loadingMore: true, error: null });
+      } else {
+        publish({ ...empty, key: seed.key, loading: true });
+      }
+
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined = isResume ? (seed.nextCursor ?? undefined) : undefined;
+      let loaded = isResume;
+
+      try {
+        for (let pageCount = 0; pageCount < MAX_AUTO_PAGES; pageCount += 1) {
+          if (current.signal.aborted) return;
+          if (cursor !== undefined) {
+            if (seenCursors.has(cursor)) break;
+            seenCursors.add(cursor);
+          }
+
+          const read = changes.beginRead(current.signal);
+          let page: Awaited<ReturnType<typeof request>>;
+          let reconciled: Bookmark[];
+          try {
+            page = await request(current.signal, cursor);
+            if (current.signal.aborted) return;
+            reconciled = read.reconcile(page.items);
+          } finally {
+            read.finish();
+          }
+
+          const latest = stateRef.current;
+          const existingIds = new Set(latest.items.map((item) => item.id));
+          const merged =
+            pageCount === 0 && !isResume
+              ? reconciled
+              : [...latest.items, ...reconciled.filter((item) => !existingIds.has(item.id))];
+          loaded = true;
+
+          const nextCursor =
+            page.nextCursor && !seenCursors.has(page.nextCursor) ? page.nextCursor : null;
+          const hasMore = Boolean(nextCursor && pageCount + 1 < MAX_AUTO_PAGES);
+          publish({
+            ...empty,
+            key: seed.key,
+            items: merged,
+            nextCursor: hasMore ? nextCursor : null,
+            loading: false,
+            loadingMore: hasMore,
+            loaded: true,
+            error: null,
+          });
+          if (!hasMore || !nextCursor) break;
+          cursor = nextCursor;
+        }
+      } catch (error: unknown) {
+        if (current.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
+          unauthorized.current();
+          return;
+        }
+        const message = error instanceof Error ? error.message : '加载失败';
+        if (loaded) {
+          publish({
+            ...stateRef.current,
+            key: seed.key,
+            nextCursor: cursor ?? null,
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: message,
+          });
+        } else {
+          publish({ ...empty, key: seed.key, error: message });
+        }
+      } finally {
+        if (controller.current === current) busy.current = false;
+      }
+    },
+    [enabled, publish, changes, request],
   );
 
   useEffect(() => {
@@ -110,90 +199,19 @@ export function useBookmarkFeed({
     if (!enabled) return;
     const current = new AbortController();
     controller.current = current;
+    busy.current = false;
     const saved = cacheVisited ? cache.get(key) : undefined;
-    busy.current = !saved;
     if (saved) {
-      publish(saved);
+      if (saved.loaded && saved.nextCursor && !saved.error) {
+        void drain(current, saved);
+      } else {
+        publish(saved);
+      }
       return () => current.abort();
     }
-    publish({ ...empty, key, loading: true });
-    const read = changes.beginRead(current.signal);
-    request(current.signal)
-      .then((page) => {
-        if (!current.signal.aborted)
-          publish({
-            ...empty,
-            key,
-            items: read.reconcile(page.items),
-            nextCursor: page.nextCursor,
-            loaded: true,
-          });
-      })
-      .catch((error: unknown) => {
-        if (current.signal.aborted) return;
-        if (error instanceof ApiError && error.status === 401) {
-          unauthorized.current();
-          return;
-        }
-        publish({ ...empty, key, error: error instanceof Error ? error.message : '加载失败' });
-      })
-      .finally(() => {
-        read.finish();
-        if (!current.signal.aborted) busy.current = false;
-      });
-    return () => {
-      current.abort();
-      read.finish();
-    };
-  }, [key, request, enabled, retry, version, cacheVisited, publish, changes, cache]);
-
-  async function loadMore() {
-    const current = controller.current;
-    const snapshot = stateRef.current;
-    if (
-      !enabled ||
-      !current ||
-      current.signal.aborted ||
-      busy.current ||
-      !snapshot.nextCursor ||
-      snapshot.key !== key
-    )
-      return;
-    busy.current = true;
-    publish({ ...snapshot, loadingMore: true, error: null });
-    const read = changes.beginRead(current.signal);
-    try {
-      const page = await request(current.signal, snapshot.nextCursor);
-      if (current.signal.aborted) return;
-      const latest = stateRef.current;
-      publish({
-        ...latest,
-        items: [
-          ...latest.items,
-          ...read
-            .reconcile(page.items)
-            .filter((item) => !latest.items.some((old) => old.id === item.id)),
-        ],
-        nextCursor: page.nextCursor,
-        loadingMore: false,
-        error: null,
-      });
-    } catch (error) {
-      if (current.signal.aborted) return;
-      if (error instanceof ApiError && error.status === 401) {
-        unauthorized.current();
-        return;
-      }
-      publish({
-        ...stateRef.current,
-        loadingMore: false,
-        error: error instanceof Error ? error.message : '加载失败',
-      });
-    } finally {
-      read.finish();
-      if (!current.signal.aborted) busy.current = false;
-    }
-  }
+    void drain(current, { ...empty, key });
+    return () => current.abort();
+  }, [key, enabled, retry, version, cacheVisited, publish, cache, drain]);
 
   const setOrder = useCallback(
     (nextIds: number[]): Bookmark[] => {
@@ -226,11 +244,20 @@ export function useBookmarkFeed({
     ...(state.key === key
       ? state
       : (cacheVisited && cache.get(key)) || { ...empty, key, loading: enabled }),
-    loadMore,
     setOrder,
     retry: () => {
-      if (state.loaded) void loadMore();
-      else {
+      const currentState = stateRef.current;
+      const current = controller.current;
+      if (
+        enabled &&
+        currentState.loaded &&
+        currentState.nextCursor &&
+        currentState.key === key &&
+        current &&
+        !current.signal.aborted
+      ) {
+        void drain(current, currentState);
+      } else {
         cache.delete(key);
         setRetry((value) => value + 1);
       }

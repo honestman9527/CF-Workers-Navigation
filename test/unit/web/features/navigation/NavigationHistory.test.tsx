@@ -87,14 +87,13 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
   });
   app = await mount(<RouterProvider router={router} />);
   await act(() => router.load());
-  const tools = app.container.querySelector('#section-category-tools') as HTMLElement;
 
   expect(
     app.container
       .querySelector('#section-category-tools')
       ?.querySelector('[aria-current="location"] h3')?.textContent,
   ).toBe('React');
-  await click(buttonWithText(tools, '展开更多'));
+  expect(app.container.textContent).not.toContain('展开更多');
   expect(app.container.querySelector('#section-category-tools')?.textContent).toContain(
     'react-105',
   );

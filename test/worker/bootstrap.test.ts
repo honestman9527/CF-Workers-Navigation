@@ -110,5 +110,19 @@ describe('bootstrap endpoint', () => {
     expect(searchPayload.initialFeeds).toHaveLength(1);
     expect(searchPayload.initialFeeds[0]).toMatchObject({ query: 'Internal', tag: 'docs' });
     expect(searchPayload.initialFeeds[0].page.items.map((item) => item.id)).toEqual([created.id]);
+
+    for (let index = 1; index <= 15; index += 1) {
+      await write('/bookmarks', {
+        title: `Dev Link ${index}`,
+        url: `https://dev-${index}.example.com`,
+        categoryId: dev.id,
+        visibility: 'public',
+      });
+    }
+    const fullGroupRes = await request('/bootstrap?category=dev', { headers: admin });
+    const fullGroupPayload = await fullGroupRes.json<BootstrapPayload>();
+    const devDirectFeed = fullGroupPayload.initialFeeds.find((entry) => entry.category === 'dev')!;
+    expect(devDirectFeed.page.items).toHaveLength(15);
+    expect(devDirectFeed.page.nextCursor).toBeNull();
   });
 });

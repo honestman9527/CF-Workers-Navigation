@@ -281,7 +281,9 @@ export function FeedContent({
           <div className="flex flex-wrap items-center gap-1.5">
             {feed.nextCursor ? (
               <span className="text-muted-foreground">
-                仅对当前已加载的 {feed.items.length} 项排序，可先点击下方「展开更多」
+                {feed.error
+                  ? `还有未加载项，请先点击下方「重试」后再一键排序（当前已加载 ${feed.items.length} 项）`
+                  : `正在加载全部书签（已加载 ${feed.items.length} 项）…`}
               </span>
             ) : (
               <>
@@ -734,17 +736,10 @@ export function FeedContent({
           <FrontButton onClick={feed.retry}>重试</FrontButton>
         </div>
       ) : null}
-      {feed.nextCursor && !feed.error ? (
-        <div className="mt-4 flex justify-center">
-          <FrontButton
-            tone="subtle"
-            onClick={() => void feed.loadMore()}
-            disabled={feed.loadingMore}
-            className="text-primary"
-          >
-            {feed.loadingMore ? '加载中…' : '展开更多'}
-          </FrontButton>
-        </div>
+      {feed.loadingMore && !feed.error ? (
+        <p role="status" className="mt-4 text-center text-xs text-muted-foreground">
+          正在加载其余网站…
+        </p>
       ) : null}
     </div>
   );

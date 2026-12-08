@@ -3,7 +3,7 @@ import type { CategoryNode } from '@nav/features/categories/tree';
 import type { BookmarkActions } from './BookmarkSection';
 
 import { LockKeyhole } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { categoryIcon } from '@nav/features/categories/icons';
 
@@ -92,31 +92,11 @@ function CategoryGroup({
   onUnauthorized: () => void;
 }) {
   const [sortMode, setSortMode] = useState(false);
-  const sectionRef = useRef<HTMLElement>(null);
-  const shouldDeferLoad = deferred && !selected && typeof IntersectionObserver !== 'undefined';
-  const [nearViewport, setNearViewport] = useState(!shouldDeferLoad);
-
-  useEffect(() => {
-    if (nearViewport || !shouldDeferLoad) return;
-    const node = sectionRef.current;
-    if (!node) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setNearViewport(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '400px 0px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [nearViewport, shouldDeferLoad]);
 
   const feed = useBookmarkFeed({
     category: category.slug,
     categoryOnly: true,
-    enabled: !deferred || selected || nearViewport,
+    enabled: true,
     coordinator: actions.cache,
     cacheVisited: true,
     version,
@@ -128,7 +108,6 @@ function CategoryGroup({
   if (hideEmpty && feed.loaded && !feed.items.length) return null;
   return (
     <section
-      ref={sectionRef}
       id={direct ? `${categorySectionId(category.slug)}-direct` : categorySectionId(category.slug)}
       aria-label={title}
       aria-current={selected ? 'location' : undefined}

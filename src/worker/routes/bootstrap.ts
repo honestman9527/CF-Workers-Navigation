@@ -19,7 +19,8 @@ const bootstrapQuerySchema = z.object({
   mode: z.enum(['site', 'web']).optional(),
 });
 
-const INITIAL_FEED_LIMIT = 12;
+const INITIAL_FEED_LIMIT = 100;
+const MAX_BOOTSTRAP_GROUPS = 6;
 
 function resolveLandingTarget(
   categories: Category[],
@@ -110,7 +111,7 @@ bootstrapRoutes.get('/', async (c) => {
       } else {
         const children = categories.filter((item) => item.parentId === root.id);
         const allGroups = [root, ...children];
-        const eagerGroups = allGroups.slice(0, 2);
+        const eagerGroups = allGroups.slice(0, MAX_BOOTSTRAP_GROUPS);
         if (selected && !eagerGroups.some((item) => item.id === selected.id)) {
           eagerGroups.push(selected);
         }

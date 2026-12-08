@@ -601,7 +601,7 @@ it('默认首页等待分类解析后加载内置常用，无可见分类时优�
   expect(app.container.querySelector('#section-uncategorized h2')?.textContent).toBe('未分类');
 });
 
-it('分组独立追加与重试，空二级保留标题，返回一级恢复追加内容', async () => {
+it('选择分类立即全量拉取全部分组，单组续拉失败保留已加载项并支持独立重试', async () => {
   let fail = true;
   vi.mocked(api.getBookmarks).mockImplementation(async (options) => {
     if (options?.category === '工具' || options?.category === '前端')
@@ -609,7 +609,7 @@ it('分组独立追加与重试，空二级保留标题，返回一级恢复追�
     if (options?.category === '开发') {
       if (options.cursor && fail) {
         fail = false;
-        throw new Error('开发追加失败');
+        throw new Error('开发续拉失败');
       }
       return {
         items: options.cursor ? [item(22)] : [item(12)],
@@ -623,11 +623,20 @@ it('分组独立追加与重试，空二级保留标题，返回一级恢复追�
   expect(app.container.querySelector('#section-category-前端')?.textContent).toContain(
     '这个分类还没有网站',
   );
+  expect(app.container.textContent).not.toContain('展开更多');
   const dev = app.container.querySelector('#section-category-开发') as HTMLElement;
-  await click(buttonWithText(dev, '展开更多'));
-  expect(dev.textContent).toContain('开发追加失败');
+  expect(dev.textContent).toContain('开发续拉失败');
   expect(dev.textContent).toContain('网站12');
   expect(app.container.querySelector('#section-category-React')?.textContent).toContain('网站15');
+  expect(api.getBookmarks).toHaveBeenCalledWith(
+    expect.objectContaining({
+      category: '开发',
+      categoryOnly: true,
+      cursor: 'dev-next',
+      limit: 100,
+    }),
+    expect.any(AbortSignal),
+  );
   await click(buttonWithText(dev, '重试'));
   expect(dev.textContent).toContain('网站22');
   expect(api.getBookmarks).toHaveBeenLastCalledWith(
@@ -635,7 +644,7 @@ it('分组独立追加与重试，空二级保留标题，返回一级恢复追�
       category: '开发',
       categoryOnly: true,
       cursor: 'dev-next',
-      limit: 24,
+      limit: 100,
     }),
     expect.any(AbortSignal),
   );
