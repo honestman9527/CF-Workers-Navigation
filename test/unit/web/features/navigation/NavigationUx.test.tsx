@@ -327,9 +327,20 @@ it('管理员可通过卡片复制到分类，禁选当前分类并显示继承�
   );
 
   app = await mount(<Host initial={{ category: 'dev' }} />);
-  await click(
-    app.container.querySelector<HTMLElement>('[aria-label="复制到分类：Cloudflare Docs"]')!,
-  );
+  const menuItem = (text: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (node) => node.textContent?.trim() === text,
+    )!;
+  const moreTrigger = app.container.querySelector<HTMLButtonElement>(
+    '[aria-label="更多操作：Cloudflare Docs"]',
+  )!;
+  await click(moreTrigger);
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].map((node) => node.textContent?.trim()),
+  ).toEqual(['复制到分类', '编辑书签', '移入回收站']);
+
+  await click(menuItem('复制到分类'));
+  expect(document.querySelector('[role="menu"]')).toBeNull();
   const popup = document.querySelector<HTMLElement>(
     '[aria-label="复制「Cloudflare Docs」到分类"]',
   )!;
@@ -340,15 +351,52 @@ it('管理员可通过卡片复制到分类，禁选当前分类并显示继承�
   )!;
   expect(currentOption.getAttribute('aria-disabled')).toBe('true');
 
-  await click(buttonWithText(popup, '复制到「常用」'));
+  // Escape 关闭复制浮层并恢复焦点到卡片更多按钮
+  await act(() => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+  expect(document.querySelector('[aria-label="复制「Cloudflare Docs」到分类"]')).toBeNull();
+  expect(document.activeElement).toBe(moreTrigger);
+
+  await click(moreTrigger);
+  await click(menuItem('复制到分类'));
+  const reopenedPopup = document.querySelector<HTMLElement>(
+    '[aria-label="复制「Cloudflare Docs」到分类"]',
+  )!;
+  await click(buttonWithText(reopenedPopup, '复制到「常用」'));
   expect(api.copyBookmark).toHaveBeenCalledWith(1, 10);
   expect(app.container.textContent).toContain('已复制到「常用」');
 });
 
-it('管理员点击卡片删除弹出确认框，确认后移入回收站并刷新列表', async () => {
+it('管理员可通过卡片菜单编辑或移入回收站，删除确认后刷新列表', async () => {
+  vi.useRealTimers();
   auth.authed = true;
   app = await mount(<Host />);
-  await click(app.container.querySelector<HTMLElement>('[aria-label="删除：Cloudflare Docs"]')!);
+  const menuItem = (text: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (node) => node.textContent?.trim() === text,
+    )!;
+  const moreTrigger = app.container.querySelector<HTMLButtonElement>(
+    '[aria-label="更多操作：Cloudflare Docs"]',
+  )!;
+
+  await click(moreTrigger);
+  await click(menuItem('编辑书签'));
+  await act(() => vi.dynamicImportSettled());
+  await act(async () => {});
+  const editDialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(editDialog).not.toBeNull();
+  expect(editDialog.textContent).toContain('编辑书签');
+  expect(editDialog.querySelector<HTMLInputElement>('#bookmark-title')?.value).toBe(
+    'Cloudflare Docs',
+  );
+  await click(buttonWithText(editDialog, '取消'));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+  await click(moreTrigger);
+  await click(menuItem('移入回收站'));
   expect(document.body.textContent).toContain('移入回收站「Cloudflare Docs」？');
   const confirmButton = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
     (btn) => btn.textContent?.trim() === '确认移入回收站',

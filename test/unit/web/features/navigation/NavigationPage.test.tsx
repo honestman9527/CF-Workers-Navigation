@@ -212,7 +212,11 @@ it('复制到常用刷新分类数据，点击内置常用保留干净根路由�
     categoryName: '常用',
   });
   app = await mount(<Host initial={{ category: '工具' }} />);
-  await click(app.container.querySelector('[aria-label="复制到分类：网站2"]')!);
+  await click(app.container.querySelector('[aria-label="更多操作：网站2"]')!);
+  const copyMenuItem = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (node) => node.textContent?.trim() === '复制到分类',
+  )!;
+  await click(copyMenuItem);
   await click(buttonWithText(document.body, '复制到「常用」'));
   expect(api.copyBookmark).toHaveBeenCalledWith(2, 10);
   expect(api.getCategories).toHaveBeenCalledTimes(2);
@@ -694,9 +698,12 @@ it('登录后可在分类内开启排序模式、前移/后移、一键按名称
   vi.mocked(api.reorderBookmarks).mockResolvedValue(undefined);
   app = await mount(<Host initial={{ category: '工具' }} />);
   const toolsAdmin = app.container.querySelector('#section-category-工具-direct') as HTMLElement;
-  expect(toolsAdmin.querySelector('[aria-label="调整顺序：Zeta"]')).not.toBeNull();
+  expect(toolsAdmin.querySelector('[aria-label="调整顺序：Zeta"]')).toBeNull();
+  expect(toolsAdmin.querySelector('[aria-label="更多操作：Zeta"]')).not.toBeNull();
 
   await click(buttonWithText(toolsAdmin, '排序'));
+  expect(toolsAdmin.querySelector('[aria-label="调整顺序：Zeta"]')).not.toBeNull();
+  expect(toolsAdmin.querySelector('[aria-label="更多操作：Zeta"]')).toBeNull();
   await click(toolsAdmin.querySelector<HTMLElement>('[aria-label="前移：Alpha"]')!);
   expect(api.reorderBookmarks).toHaveBeenCalledWith([2, 1]);
   expect([...toolsAdmin.querySelectorAll('li a')].map((a) => a.textContent)).toEqual([

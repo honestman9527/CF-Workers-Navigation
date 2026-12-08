@@ -2,17 +2,27 @@ import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 
 import { matchOption, type SearchSelectProps, type SelectOption } from './options';
 
+function ancestorsOf(byValue: ReadonlyMap<string, SelectOption>, value: string): Set<string> {
+  const ancestors = new Set<string>();
+  let parent = byValue.get(value)?.parentValue;
+  while (parent !== undefined && !ancestors.has(parent)) {
+    ancestors.add(parent);
+    parent = byValue.get(parent)?.parentValue;
+  }
+  return ancestors;
+}
+
 /** 无外观的单选树：搜索不修改折叠状态，键盘与鼠标共用选择规则。 */
 export function useCategorySelect({ options, value, onChange, disabled }: SearchSelectProps) {
   const prefix = useId();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const [focused, setFocused] = useState(value);
   const byValue = useMemo(
     () => new Map(options.map((option) => [option.value, option])),
     [options],
   );
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<Set<string>>(() => ancestorsOf(byValue, value));
+  const [focused, setFocused] = useState(value);
   const children = useMemo(() => {
     const map = new Map<string, SelectOption[]>();
     for (const option of options)
@@ -73,13 +83,7 @@ export function useCategorySelect({ options, value, onChange, disabled }: Search
   function changeOpen(next: boolean) {
     if (next && disabled) return;
     if (next) {
-      const ancestors = new Set<string>();
-      let parent = byValue.get(value)?.parentValue;
-      while (parent !== undefined && !ancestors.has(parent)) {
-        ancestors.add(parent);
-        parent = byValue.get(parent)?.parentValue;
-      }
-      setExpanded(ancestors);
+      setExpanded(ancestorsOf(byValue, value));
       setFocused(value);
       setQuery('');
     }
