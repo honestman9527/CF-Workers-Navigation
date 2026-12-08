@@ -24,8 +24,8 @@ import {
 import { useSetAtom } from 'jotai';
 import {
   Check,
+  Grid3x3,
   LayoutGrid,
-  List,
   Monitor,
   Moon,
   Pencil,
@@ -835,12 +835,12 @@ export function SettingsTab() {
                           ) : null}
                         </Field>
                         <Field>
-                          <FieldLabel>前台书签视图密度</FieldLabel>
+                          <FieldLabel>前台书签视图模式</FieldLabel>
                           <div className="inline-flex w-fit rounded-xl border border-border bg-secondary p-1">
                             {(
                               [
-                                { value: 'comfortable', label: '舒适卡片', icon: LayoutGrid },
-                                { value: 'compact', label: '紧凑网格', icon: List },
+                                { value: 'comfortable', label: '卡片视图', icon: LayoutGrid },
+                                { value: 'compact', label: '图标视图', icon: Grid3x3 },
                               ] as const
                             ).map(({ value, label, icon: Icon }) => (
                               <button

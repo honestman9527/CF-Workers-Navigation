@@ -16,11 +16,11 @@ import {
   CornerDownLeft,
   ExternalLink,
   Folder,
+  Grid3x3,
   Hash,
   Inbox,
   LayoutDashboard,
   LayoutGrid,
-  List,
   LockKeyhole,
   LogIn,
   Monitor,
@@ -139,7 +139,7 @@ function EntryIcon({ entry }: { entry: PaletteEntry }) {
     case 'comfortable':
       return <LayoutGrid className={iconClass} />;
     case 'compact':
-      return <List aria-hidden="true" className={iconClass} />;
+      return <Grid3x3 aria-hidden="true" className={iconClass} />;
     case 'sidebar-collapse':
       return <PanelLeftClose aria-hidden="true" className={iconClass} />;
     case 'sidebar-expand':
@@ -526,11 +526,22 @@ export function CommandPalette({
       });
     }
 
-    if (matches('舒适卡片视图', '舒适', 'density', 'comfortable')) {
+    if (
+      matches(
+        '切换为卡片视图',
+        '卡片视图',
+        '卡片',
+        '舒适卡片视图',
+        '舒适',
+        'card',
+        'density',
+        'comfortable',
+      )
+    ) {
       appearanceEntries.push({
         id: 'density-comfortable',
         group: 'appearance',
-        title: '切换为舒适卡片视图',
+        title: '切换为卡片视图',
         active: density === 'comfortable',
         iconKind: 'comfortable',
         onSelect: () => {
@@ -539,11 +550,22 @@ export function CommandPalette({
         },
       });
     }
-    if (matches('紧凑网格视图', '紧凑', 'density', 'compact')) {
+    if (
+      matches(
+        '切换为图标视图',
+        '图标视图',
+        '图标',
+        '紧凑网格视图',
+        '紧凑',
+        'icon',
+        'density',
+        'compact',
+      )
+    ) {
       appearanceEntries.push({
         id: 'density-compact',
         group: 'appearance',
-        title: '切换为紧凑网格视图',
+        title: '切换为图标视图',
         active: density === 'compact',
         iconKind: 'compact',
         onSelect: () => {

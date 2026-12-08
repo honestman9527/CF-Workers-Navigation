@@ -173,7 +173,7 @@ it('本机外观偏好支持实时预览、撤销或卸载回滚，仅保存本�
   // 修改外观模式与主题色：仅实时预览 DOM，不提前写存储
   await click('深色');
   await click('翡翠森语');
-  await click('紧凑网格');
+  await click('图标视图');
   expect(document.documentElement.classList.contains('dark')).toBe(true);
   expect(document.documentElement.dataset.palette).toBe('emerald');
   expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
@@ -189,7 +189,7 @@ it('本机外观偏好支持实时预览、撤销或卸载回滚，仅保存本�
   // 仅保存本机修改：不调用 api.updateSettings，提交后持久化到 store 与 localStorage
   await click('深色');
   await click('翡翠森语');
-  await click('紧凑网格');
+  await click('图标视图');
   await click('保存设置');
   expect(api.updateSettings).not.toHaveBeenCalled();
   expect(store.get(themeAtom)).toBe('dark');

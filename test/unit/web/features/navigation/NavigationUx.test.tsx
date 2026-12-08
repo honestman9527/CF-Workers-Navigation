@@ -221,12 +221,12 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-it('支持舒适/紧凑视图密度切换并持久化到 localStorage', async () => {
+it('支持卡片/图标视图模式切换并持久化到 localStorage', async () => {
   const store = createStore();
   store.set(viewDensityAtom, 'comfortable');
   app = await mount(<Host store={store} />);
   expect(app.container.querySelector('li[data-density="comfortable"]')).not.toBeNull();
-  await click(app.container.querySelector<HTMLElement>('[aria-label="紧凑网格视图"]')!);
+  await click(app.container.querySelector<HTMLElement>('[aria-label="图标视图"]')!);
   expect(store.get(viewDensityAtom)).toBe('compact');
   expect(localStorage.getItem(VIEW_DENSITY_STORAGE_KEY)).toBe('compact');
   expect(app.container.querySelector('li[data-density="compact"]')).not.toBeNull();
@@ -650,4 +650,113 @@ it('前台外观浮层支持自定义配色预设色点与取色器切换并实�
   expect(store.get(customPaletteColorAtom)).toBe('#7c3aed');
   expect(document.documentElement.dataset.palette).toBe('custom');
   expect(document.documentElement.style.getPropertyValue('--custom-primary')).toBe('#7c3aed');
+});
+
+it('图标视图下访客方格仅保留图标与私有标识且支持聚焦 Tooltip，Esc 可关闭', async () => {
+  vi.useRealTimers();
+  auth.authed = false;
+  const store = createStore();
+  store.set(viewDensityAtom, 'compact');
+  app = await mount(<Host store={store} />);
+
+  const cards = [...app.container.querySelectorAll<HTMLElement>('li[data-density="compact"]')];
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    expect(card.querySelector('button')).toBeNull();
+    expect(card.textContent).not.toContain('边缘计算与 Workers 官方文档');
+    expect(card.textContent).not.toContain('Workers');
+    expect(card.textContent).not.toContain('开发文档');
+  }
+
+  const publicLink = cards[0].querySelector<HTMLAnchorElement>('a')!;
+  expect(publicLink.getAttribute('aria-label')).toBe('打开 Cloudflare Docs');
+  expect(publicLink.getAttribute('title')).toBeNull();
+
+  const privateLink = cards[1].querySelector<HTMLAnchorElement>('a')!;
+  expect(privateLink.getAttribute('aria-label')).toBe('打开 内部控制台（私有）');
+  expect(privateLink.getAttribute('title')).toBeNull();
+
+  await act(async () => {
+    privateLink.focus();
+  });
+  const tooltip = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+  expect(tooltip).not.toBeNull();
+  expect(privateLink.getAttribute('aria-describedby')).toBe(tooltip.id);
+  expect(tooltip.textContent).toContain('内部控制台');
+  expect(tooltip.textContent).toContain('私有');
+  expect(tooltip.textContent).toContain('边缘计算与 Workers 官方文档');
+
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  expect(privateLink.getAttribute('aria-describedby')).toBeNull();
+});
+
+it('管理员在图标视图下保留方格菜单，进入排序模式临时展示标题与排序控制', async () => {
+  vi.useRealTimers();
+  auth.authed = true;
+  const store = createStore();
+  store.set(viewDensityAtom, 'compact');
+  app = await mount(<Host store={store} />);
+
+  const section = app.container.querySelector<HTMLElement>('#section-category-common-direct')!;
+  const moreBtn = section.querySelector<HTMLButtonElement>(
+    '[aria-label="更多操作：Cloudflare Docs"]',
+  )!;
+  expect(moreBtn).not.toBeNull();
+  await click(moreBtn);
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].map((node) => node.textContent?.trim()),
+  ).toEqual(['复制到分类', '编辑书签', '移入回收站']);
+
+  await click(moreBtn);
+  await click(buttonWithText(section, '排序'));
+  expect(section.querySelector('[aria-label="更多操作：Cloudflare Docs"]')).toBeNull();
+  expect(section.querySelector('[aria-label="调整顺序：Cloudflare Docs"]')).not.toBeNull();
+  expect(section.querySelector('[aria-label="前移：内部控制台"]')).not.toBeNull();
+  expect(section.querySelector('li a')?.textContent).toContain('Cloudflare Docs');
+
+  await click(buttonWithText(section, '完成排序'));
+  expect(section.querySelector('[aria-label="调整顺序：Cloudflare Docs"]')).toBeNull();
+  expect(section.querySelector('[aria-label="更多操作：Cloudflare Docs"]')).not.toBeNull();
+});
+
+it('命令面板支持检索「图标视图」及旧别名「紧凑」切换至图标视图', async () => {
+  vi.useRealTimers();
+  const store = createStore();
+  store.set(viewDensityAtom, 'comfortable');
+  app = await mount(<Host store={store} />);
+
+  await act(() => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', metaKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  await act(() => vi.dynamicImportSettled());
+  const dialog = document.querySelector<HTMLElement>('[aria-label="全局命令面板"]')!;
+  const input = dialog.querySelector<HTMLInputElement>('input')!;
+  await fill(input, '图标视图');
+  const iconOption = [...dialog.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+    el.textContent?.includes('切换为图标视图'),
+  )!;
+  expect(iconOption).not.toBeNull();
+  await click(iconOption);
+  expect(store.get(viewDensityAtom)).toBe('compact');
+
+  store.set(viewDensityAtom, 'comfortable');
+  await act(() => {
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true }),
+    );
+  });
+  const dialog2 = document.querySelector<HTMLElement>('[aria-label="全局命令面板"]')!;
+  const input2 = dialog2.querySelector<HTMLInputElement>('input')!;
+  await fill(input2, '紧凑');
+  const aliasOption = [...dialog2.querySelectorAll<HTMLElement>('[role="option"]')].find((el) =>
+    el.textContent?.includes('切换为图标视图'),
+  )!;
+  expect(aliasOption).not.toBeNull();
+  await click(aliasOption);
+  expect(store.get(viewDensityAtom)).toBe('compact');
 });

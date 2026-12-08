@@ -6,9 +6,9 @@ import {
   ArrowRight,
   Command,
   Globe,
+  Grid3x3,
   LayoutDashboard,
   LayoutGrid,
-  List,
   LogIn,
   LogOut,
   Menu as MenuIcon,
@@ -796,13 +796,13 @@ function NavigationSurface() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               <div
                 role="group"
-                aria-label="书签视图密度"
+                aria-label="书签视图模式"
                 className="inline-flex rounded-xl border border-border bg-secondary/80 p-0.5"
               >
                 <FrontButton
-                  aria-label="舒适卡片视图"
+                  aria-label="卡片视图"
                   aria-pressed={density === 'comfortable'}
-                  title="舒适卡片"
+                  title="卡片视图"
                   onClick={() =>
                     runViewTransition(() => setDensity('comfortable'), { kind: 'fade' })
                   }
@@ -814,12 +814,12 @@ function NavigationSurface() {
                   )}
                 >
                   <LayoutGrid aria-hidden="true" className="size-3.5" />
-                  <span className="hidden sm:inline">舒适</span>
+                  <span className="hidden sm:inline">卡片</span>
                 </FrontButton>
                 <FrontButton
-                  aria-label="紧凑网格视图"
+                  aria-label="图标视图"
                   aria-pressed={density === 'compact'}
-                  title="紧凑网格"
+                  title="图标视图"
                   onClick={() => runViewTransition(() => setDensity('compact'), { kind: 'fade' })}
                   className={cn(
                     'min-h-9 gap-1.5 rounded-lg px-2.5 text-xs',
@@ -828,8 +828,8 @@ function NavigationSurface() {
                       : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
                   )}
                 >
-                  <List aria-hidden="true" className="size-3.5" />
-                  <span className="hidden sm:inline">紧凑</span>
+                  <Grid3x3 aria-hidden="true" className="size-3.5" />
+                  <span className="hidden sm:inline">图标</span>
                 </FrontButton>
               </div>
               {auth.authed ? (

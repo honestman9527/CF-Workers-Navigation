@@ -1,6 +1,5 @@
-import type { ReactElement, ReactNode } from 'react';
-
 import { Tooltip } from '@base-ui/react/tooltip';
+import { useId, useState, type ReactElement, type ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -24,11 +23,12 @@ export function FrontTooltipProvider({
 /**
  * 基于 Base UI Tooltip 原语的前台提示浮层：
  * - 满足 WCAG 1.4.13（悬停/焦点显现、鼠标可移入提示、Esc 可关闭）；
- * - 仅在 enabled=true（例如侧栏折叠为紧凑图标栏）时挂载，展开态零额外节点与开销。
+ * - 同时服务于折叠侧边栏图标栏与前台图标视图书签方格，仅在 enabled=true 时挂载，禁用态零额外节点与开销。
  */
 export function FrontTooltip({
   content,
   enabled = true,
+  describeTrigger = false,
   side = 'right',
   align = 'center',
   sideOffset = 10,
@@ -37,19 +37,31 @@ export function FrontTooltip({
 }: {
   content: ReactNode;
   enabled?: boolean;
+  describeTrigger?: boolean;
   side?: 'top' | 'bottom' | 'left' | 'right';
   align?: 'start' | 'center' | 'end';
   sideOffset?: number;
   className?: string;
   children: ReactElement;
 }) {
+  const tooltipId = useId();
+  const [open, setOpen] = useState(false);
+  const describedBy = enabled && describeTrigger && open ? tooltipId : undefined;
+
   return (
-    <Tooltip.Root disabled={!enabled}>
-      <Tooltip.Trigger render={children} />
+    <Tooltip.Root disabled={!enabled} onOpenChange={describeTrigger ? setOpen : undefined}>
+      <Tooltip.Trigger aria-describedby={describedBy} render={children} />
       {enabled ? (
         <Tooltip.Portal>
-          <Tooltip.Positioner side={side} align={align} sideOffset={sideOffset} className="z-50">
+          <Tooltip.Positioner
+            side={side}
+            align={align}
+            sideOffset={sideOffset}
+            className="z-50 max-w-[calc(100vw-1.5rem)]"
+          >
             <Tooltip.Popup
+              id={describeTrigger ? tooltipId : undefined}
+              role={describeTrigger ? 'tooltip' : undefined}
               className={cn(
                 'front-surface glass-surface overlay-popup inline-flex max-w-xs origin-(--transform-origin) items-center gap-1.5 rounded-lg border border-border bg-foreground px-2.5 py-1.5 text-xs font-medium text-background shadow-lg outline-none',
                 className,
