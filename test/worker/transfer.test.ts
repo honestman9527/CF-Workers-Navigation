@@ -499,7 +499,7 @@ describe('transfer api', () => {
         expect.objectContaining({ title: 'Updated live', deletedAt: null, tags: ['updated'] }),
         expect.objectContaining({
           title: 'History',
-          deletedAt: '2024-01-02T00:00:00.000Z',
+          deletedAt: '2024-01-02 00:00:00',
           tags: ['history'],
         }),
       ]),
@@ -578,7 +578,7 @@ describe('transfer api', () => {
       }>();
       expect(rows.results).toEqual(
         expect.arrayContaining([
-          { title: 'Exact history', created_at: '2024-01-01T00:00:00.000Z' },
+          { title: 'Exact history', created_at: '2024-01-01 00:00:00' },
           expect.objectContaining({ title: 'Legacy history' }),
         ]),
       );
@@ -719,7 +719,7 @@ describe('transfer api', () => {
     expect(json.version).toBe(2);
     const exported = json.bookmarks.filter((bookmark) => bookmark.url.includes('stream-'));
     expect(exported).toHaveLength(601);
-    expect(exported.every((bookmark) => bookmark.tags.includes('Shared'))).toBe(true);
+    expect(exported.every((bookmark) => (bookmark.tags ?? []).includes('Shared'))).toBe(true);
     expect(exported.filter((bookmark) => bookmark.visibility === 'private')).toHaveLength(300);
 
     const htmlResponse = await exports.default.fetch(
@@ -911,9 +911,9 @@ describe('transfer api', () => {
       sortOrder: 0,
       categorySlug: 'backup-child',
       tags: ['Docs', 'Design'],
-      archivedAt: '2026-09-02T11:12:13.123Z',
-      deletedAt: '2026-09-03T12:13:14.456Z',
-      addedAt: '2026-09-01T10:11:12.345Z',
+      archivedAt: '2026-09-02 11:12:13',
+      deletedAt: '2026-09-03 12:13:14',
+      addedAt: '2026-09-01 10:11:12',
     } satisfies TransferBookmark;
     const empty = {
       title: 'Empty fields',
@@ -959,7 +959,7 @@ describe('transfer api', () => {
     expect(data.bookmarks).toHaveLength(2);
     for (const expected of [rich, empty]) {
       const record = data.bookmarks.find((bookmark) => bookmark.url === expected.url);
-      expect(record && { ...record, tags: record.tags.toSorted() }).toEqual({
+      expect(record && { ...record, tags: (record.tags ?? []).toSorted() }).toEqual({
         ...expected,
         tags: expected.tags.toSorted(),
       });
@@ -1162,6 +1162,122 @@ describe('transfer api', () => {
       'Second Added',
     ]);
   });
+
+  it('preserves private protection when restoring a private common category to an empty DB or merging into a non-empty public DB', async () => {
+    const privateBackup = JSON.stringify({
+      version: 2,
+      categories: [
+        { name: '常用', slug: 'common', systemKey: 'common', visibility: 'private' },
+        { name: '私密子栏', slug: 'Secret Child', parentSlug: 'common', visibility: 'public' },
+      ],
+      bookmarks: [
+        {
+          title: 'Private Child Link',
+          url: 'https://secret-child.example.com',
+          categorySlug: 'Secret Child',
+          visibility: 'public',
+          tags: [],
+        },
+      ],
+    });
+
+    const emptyRestore = await exports.default.fetch(
+      'https://example.com/api/v1/transfer/import?format=json&strategy=skip',
+      { method: 'POST', headers: adminHeaders, body: privateBackup },
+    );
+    expect(emptyRestore.status).toBe(200);
+    const guestBookmarks1 = await (
+      await exports.default.fetch('https://example.com/api/v1/bookmarks')
+    ).json<{ items: unknown[] }>();
+    expect(guestBookmarks1.items).toHaveLength(0);
+    const adminFiltered = await (
+      await exports.default.fetch('https://example.com/api/v1/bookmarks?category=secret-child', {
+        headers: adminHeaders,
+      })
+    ).json<{ items: Array<{ title: string }> }>();
+    expect(adminFiltered.items.map((item) => item.title)).toEqual(['Private Child Link']);
+
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM bookmark_tags'),
+      env.DB.prepare('DELETE FROM bookmarks'),
+      env.DB.prepare('DELETE FROM categories WHERE system_key IS NULL'),
+      env.DB.prepare(`UPDATE categories SET visibility = 'public' WHERE system_key = 'common'`),
+    ]);
+    const commonRow = await env.DB.prepare(
+      `SELECT id FROM categories WHERE system_key = 'common'`,
+    ).first<{ id: number }>();
+    await createBookmark({
+      title: 'Existing Public Common',
+      url: 'https://public-common.example.com',
+      categoryId: commonRow!.id,
+      visibility: 'public',
+    });
+
+    const mergedRestore = await exports.default.fetch(
+      'https://example.com/api/v1/transfer/import?format=json&strategy=skip',
+      { method: 'POST', headers: adminHeaders, body: privateBackup },
+    );
+    expect(mergedRestore.status).toBe(200);
+    const guestBookmarks2 = await (
+      await exports.default.fetch('https://example.com/api/v1/bookmarks')
+    ).json<{ items: Array<{ title: string }> }>();
+    expect(guestBookmarks2.items.map((item) => item.title)).toEqual(['Existing Public Common']);
+  });
+
+  it('html strategy=update preserves existing tags, archive state, iconUrl, and description', async () => {
+    const existing = (await createBookmark({
+      title: 'Old Title',
+      url: 'https://html-keep.example.com',
+      description: 'Keep description',
+      iconUrl: 'https://html-keep.example.com/keep.png',
+      tags: ['KeepTag'],
+    })) as { id: number };
+    await exports.default.fetch(`https://example.com/api/v1/bookmarks/${existing.id}/archive`, {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+
+    const htmlBody = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p>
+  <DT><A HREF="https://html-keep.example.com" ICON_URI="" ICON="data:image/png;base64,AAAA">New Title</A>
+</DL><p>`;
+    const updated = await exports.default.fetch(
+      'https://example.com/api/v1/transfer/import?format=html&strategy=update',
+      { method: 'POST', headers: { ...adminHeaders, 'Content-Type': 'text/html' }, body: htmlBody },
+    );
+    expect(updated.status).toBe(200);
+    const after = await (
+      await exports.default.fetch(`https://example.com/api/v1/bookmarks/${existing.id}`, {
+        headers: adminHeaders,
+      })
+    ).json<{
+      title: string;
+      description: string | null;
+      iconUrl: string | null;
+      archivedAt: string | null;
+      tags: string[];
+    }>();
+    expect(after.title).toBe('New Title');
+    expect(after.description).toBe('Keep description');
+    expect(after.iconUrl).toBe('https://html-keep.example.com/keep.png');
+    expect(after.archivedAt).not.toBeNull();
+    expect(after.tags).toEqual(['KeepTag']);
+  });
+
+  it('round-trips multiline HTML descriptions', async () => {
+    await createBookmark({
+      title: 'Multiline',
+      url: 'https://multiline.example.com',
+      description: 'Line 1\nLine 2',
+    });
+    const htmlExportRes = await exports.default.fetch(
+      'https://example.com/api/v1/transfer/export?format=html',
+      { headers: adminHeaders },
+    );
+    const htmlText = await htmlExportRes.text();
+    const parsed = parseHtml(htmlText);
+    expect(parsed.bookmarks[0]?.description).toBe('Line 1\nLine 2');
+  });
 });
 
 describe('parseJson tag backup', () => {
@@ -1261,10 +1377,14 @@ describe('html transfer', () => {
     expect(data.bookmarks).toHaveLength(2);
     const github = data.bookmarks.find((bookmark) => bookmark.url.includes('github'));
     const react = data.bookmarks.find((bookmark) => bookmark.url.includes('react'));
-    expect(github).toMatchObject({ categorySlug: '开发工具', tags: [] });
+    expect(github).toMatchObject({ categorySlug: '开发工具' });
+    expect(github?.tags).toBeUndefined();
     expect(github?.description).toBe('Where the world builds software');
-    expect(github?.addedAt).toBe(new Date(1700000000 * 1000).toISOString());
-    expect(react).toMatchObject({ categorySlug: '前端', tags: [] });
+    expect(github?.addedAt).toBe(
+      new Date(1700000000 * 1000).toISOString().slice(0, 19).replace('T', ' '),
+    );
+    expect(react).toMatchObject({ categorySlug: '前端' });
+    expect(react?.tags).toBeUndefined();
   });
 
   it('parseHtml treats a 未分类 folder as uncategorized', () => {
@@ -1277,7 +1397,8 @@ describe('html transfer', () => {
 </DL><p>`;
     const data = parseHtml(input);
     expect(data.categories).toBeUndefined();
-    expect(data.bookmarks[0]).toMatchObject({ categorySlug: null, tags: [] });
+    expect(data.bookmarks[0]).toMatchObject({ categorySlug: null });
+    expect(data.bookmarks[0]?.tags).toBeUndefined();
   });
 });
 

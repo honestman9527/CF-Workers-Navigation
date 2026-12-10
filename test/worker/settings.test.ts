@@ -219,6 +219,9 @@ describe('settings api', () => {
     expect(await response.json()).toEqual({
       url: 'https://developers.cloudflare.com/workers',
       iconUrl: 'https://icons.duckduckgo.com/ip3/developers.cloudflare.com.ico',
+      iconProxyUrl: expect.stringMatching(
+        /^\/api\/v1\/icons\/proxy\?scope=private&d=developers\.cloudflare\.com&pv=[0-9a-f]{8}&sig=/,
+      ),
       source: 'proxy',
     });
   });

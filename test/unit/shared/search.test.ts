@@ -8,7 +8,6 @@ import {
   looksLikeUrl,
   normalizeNavigateUrl,
   parseBangQuery,
-  resolveBookmarkIcon,
 } from '@shared/search';
 
 describe('buildSearchUrl', () => {
@@ -29,17 +28,12 @@ describe('buildSearchUrl', () => {
 });
 
 describe('domainOf / faviconFor', () => {
-  it('提取域名并生成 favicon 代理 URL', () => {
+  it('提取域名并生成编码后的 favicon 代理 URL', () => {
     expect(domainOf('https://www.example.com/path?q=1')).toBe('example.com');
     expect(faviconFor('example.com')).toBe(
       'https://www.google.com/s2/favicons?domain=example.com&sz=64',
     );
-    expect(resolveBookmarkIcon(null, 'https://example.com')).toBe(
-      'https://www.google.com/s2/favicons?domain=example.com&sz=64',
-    );
-    expect(resolveBookmarkIcon('https://cdn.example.com/i.png', 'https://example.com')).toBe(
-      'https://cdn.example.com/i.png',
-    );
+    expect(faviconFor('a&b=1')).toBe('https://www.google.com/s2/favicons?domain=a%26b%3D1&sz=64');
   });
 
   it('保留非法 URL 原文，并统一去除 www 前缀', () => {

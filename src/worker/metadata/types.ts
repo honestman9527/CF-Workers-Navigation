@@ -2,7 +2,7 @@ import type { MetadataPreview } from '../../shared/api/types';
 
 export type MetadataShape = MetadataPreview;
 
-export type MetadataResult = { ok: true; metadata: MetadataShape } | { ok: false; error: string };
+export type MetadataResult = { ok: true; metadata: MetadataShape };
 
 export type FaviconOpts = {
   faviconProxyUrl: string;
@@ -15,6 +15,7 @@ export type CollectedMeta = {
   keywords: string;
   language: string;
   faviconUrl: string;
+  faviconPriority: number;
   canonicalUrl: string;
   openGraph: Record<string, string>;
   twitter: Record<string, string>;

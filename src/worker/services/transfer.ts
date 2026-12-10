@@ -17,6 +17,7 @@ import {
 import { COMMON_CATEGORY_SYSTEM_KEY, MAX_CATEGORY_DEPTH } from '../../shared/category-rules';
 import { bookmarks, categories } from '../schema';
 import { slugify } from '../slug';
+import { normalizeSqliteTimestamp } from '../transfer/time';
 import { bookmarkEffectiveVisibility, categoryEffectiveVisibility } from '../visibility';
 import { withBookmarkTagWrites } from './bookmark-tags';
 import { normalizeUrl } from './bookmarks';
@@ -87,7 +88,7 @@ function chunks<T>(items: T[], size: number): T[][] {
   return result;
 }
 
-/** 按 slug 建立分类映射并补齐缺失分类；内置「常用」自动映射到目标库已有内置分类。 */
+/** 按 slug 建立分类映射并补齐缺失分类；内置「常用」自动映射到目标库已有内置分类并保护原有私有继承。 */
 async function upsertCategoriesForImport(
   db: Db,
   data: TransferData,
@@ -97,6 +98,7 @@ async function upsertCategoriesForImport(
   categoriesFlattened: number;
   commonCategoryId: number | null;
   backupHasSystemCommon: boolean;
+  backupEffectivePrivate: Map<string, boolean>;
 }> {
   const slugToId = new Map<string, number>();
 
@@ -113,15 +115,17 @@ async function upsertCategoriesForImport(
   >();
   for (const raw of data.categories ?? []) {
     const name = raw.name.trim();
-    const slug = (raw.slug?.trim() || slugify(name)) as string;
+    const rawSlug = raw.slug?.trim();
+    const slug = (rawSlug ? slugify(rawSlug) : slugify(name)).slice(0, 64);
     if (!slug || slug === UNCATEGORIZED_SLUG || bySlug.has(slug)) continue;
+    const rawParentSlug = raw.parentSlug?.trim();
     bySlug.set(slug, {
       name,
       slug,
       visibility: raw.visibility ?? 'private',
       systemKey: raw.systemKey,
       icon: raw.icon ?? null,
-      parentSlug: raw.parentSlug?.trim() || null,
+      parentSlug: rawParentSlug ? slugify(rawParentSlug).slice(0, 64) || null : null,
     });
   }
 
@@ -188,9 +192,51 @@ async function upsertCategoriesForImport(
       for (const visited of seen) checked.add(visited);
     }
   };
+  const backupParents = new Map(
+    [...bySlug.values()].map((entry) => [entry.slug, entry.parentSlug]),
+  );
   // Validate the backup itself even when an existing category keeps its hierarchy.
-  assertNoCycles(new Map([...bySlug.values()].map((entry) => [entry.slug, entry.parentSlug])));
+  assertNoCycles(backupParents);
   assertNoCycles(parents);
+
+  // 先按备份自身的分类树计算各分类在原备份中的有效私有状态，防止合并入目标公开分类后静默公开。
+  const backupEffectivePrivate = new Map<string, boolean>();
+  for (const slug of bySlug.keys()) {
+    const chain: string[] = [];
+    let cursor: string | null = slug;
+    while (cursor && bySlug.has(cursor) && !backupEffectivePrivate.has(cursor)) {
+      chain.push(cursor);
+      cursor = backupParents.get(cursor) ?? null;
+    }
+    let isPrivate = cursor ? Boolean(backupEffectivePrivate.get(cursor)) : false;
+    for (const node of chain.reverse()) {
+      isPrivate = isPrivate || bySlug.get(node)?.visibility === 'private';
+      backupEffectivePrivate.set(node, isPrivate);
+    }
+  }
+
+  // 灾难恢复到空库（或目标内置「常用」尚无书签与子分类）时，直接同步备份中内置「常用」的私有权限。
+  if (
+    existingCommon &&
+    mappedCommonEntry &&
+    mappedCommonEntry.visibility === 'private' &&
+    existingCommon.visibility === 'public'
+  ) {
+    const [usage] = await db.all<{ total: number }>(sql`
+      SELECT (
+        (SELECT COUNT(*) FROM bookmarks WHERE category_id = ${existingCommon.id}) +
+        (SELECT COUNT(*) FROM categories WHERE parent_id = ${existingCommon.id})
+      ) AS total
+    `);
+    if (Number(usage?.total ?? 0) === 0) {
+      await db
+        .update(categories)
+        .set({ visibility: 'private', updatedAt: sql`CURRENT_TIMESTAMP` })
+        .where(eq(categories.id, existingCommon.id));
+      existingCommon.visibility = 'private';
+    }
+  }
+
   // Compute from the original merged tree before changing any parent or visibility.
   const visibility = new Map(existing.map((row) => [row.slug, row.visibility]));
   if (existingCommon && mappedCommonEntry) {
@@ -221,12 +267,19 @@ async function upsertCategoriesForImport(
   for (const entry of bySlug.values()) {
     if (existingSlugs.has(entry.slug)) continue;
     const original = resolved.get(entry.slug)!;
+    const wasPrivateInBackup = backupEffectivePrivate.get(entry.slug) === true;
     if (original.depth > MAX_CATEGORY_DEPTH) {
       entry.parentSlug = original.root;
-      if (original.private && visibility.get(original.root) !== 'private')
+      if ((original.private || wasPrivateInBackup) && visibility.get(original.root) !== 'private') {
         entry.visibility = 'private';
+      }
       promoted.add(entry.slug);
       categoriesFlattened += 1;
+    } else if (wasPrivateInBackup && entry.visibility !== 'private') {
+      const parentResolved = entry.parentSlug ? resolved.get(entry.parentSlug) : undefined;
+      if (!parentResolved?.private) {
+        entry.visibility = 'private';
+      }
     }
   }
   for (const row of existing) slugToId.set(row.slug, row.id);
@@ -274,11 +327,15 @@ async function upsertCategoriesForImport(
     categoriesFlattened,
     commonCategoryId: existingCommon?.id ?? null,
     backupHasSystemCommon,
+    backupEffectivePrivate,
   };
 }
 
 const liveKey = (categoryId: number | null, urlNormalized: string): string =>
   `${categoryId === null ? 'null' : categoryId}:${urlNormalized}`;
+
+const canonicalTime = (value?: string | null): string | null =>
+  value == null ? null : (normalizeSqliteTimestamp(value) ?? value);
 
 export async function importTransferData(
   db: Db,
@@ -286,6 +343,7 @@ export async function importTransferData(
   strategy: ImportStrategy,
   log?: TransferLog,
 ): Promise<ImportSummary> {
+  const isHtmlImport = data.sourceFormat === 'html';
   const summary: ImportSummary = {
     categoriesFlattened: 0,
     bookmarksCreated: 0,
@@ -300,7 +358,7 @@ export async function importTransferData(
   const deletedByIdentity = new Map<string, number[]>();
   const deletedByUrlAndTime = new Map<string, number[]>();
   const deletedKey = (url: string, deletedAt: string, addedAt?: string | null) =>
-    JSON.stringify([url, deletedAt, addedAt ?? null]);
+    JSON.stringify([url, canonicalTime(deletedAt), canonicalTime(addedAt)]);
   const addDeleted = (index: Map<string, number[]>, key: string, id: number) => {
     const ids = index.get(key);
     if (ids) ids.push(id);
@@ -341,14 +399,32 @@ export async function importTransferData(
   log?.phase('categories');
   const categoryImport = await upsertCategoriesForImport(db, data, log);
   const categorySlugToId = categoryImport.slugToId;
+  const backupEffectivePrivate = categoryImport.backupEffectivePrivate;
   summary.categoriesFlattened = categoryImport.categoriesFlattened;
   const categoryRows = await db.all<{ id: number; effectiveVisibility: Visibility }>(sql`
     SELECT c.id, ${categoryEffectiveVisibility} AS effectiveVisibility FROM categories c
   `);
   const categoryPrivacy = new Map(categoryRows.map((item) => [item.id, item.effectiveVisibility]));
   const resolveCategoryId = (bookmark: TransferBookmark): number | null => {
-    const id = bookmark.categorySlug ? categorySlugToId.get(bookmark.categorySlug) : undefined;
+    const slug = bookmark.categorySlug ? slugify(bookmark.categorySlug) : '';
+    const id = slug ? categorySlugToId.get(slug) : undefined;
     return id ?? null;
+  };
+
+  const solidifyBackupPrivacy = (
+    bookmark: TransferBookmark,
+    targetCategoryId: number | null,
+  ): TransferBookmark => {
+    const slug = bookmark.categorySlug ? slugify(bookmark.categorySlug) : '';
+    const wasPrivateInBackup = Boolean(slug && backupEffectivePrivate.get(slug));
+    if (
+      wasPrivateInBackup &&
+      bookmark.visibility !== 'private' &&
+      (targetCategoryId === null || categoryPrivacy.get(targetCategoryId) !== 'private')
+    ) {
+      return { ...bookmark, visibility: 'private' };
+    }
+    return bookmark;
   };
 
   // 非删除书签按「目标分类 + 规范化 URL」去重，支持同一 URL 存在于多个分类。
@@ -365,11 +441,14 @@ export async function importTransferData(
     categoryId: number | null;
     synthetic?: boolean;
   };
-  const entriesToProcess: ImportEntry[] = data.bookmarks.map((bookmark, index) => ({
-    index,
-    bookmark,
-    categoryId: resolveCategoryId(bookmark),
-  }));
+  const entriesToProcess: ImportEntry[] = data.bookmarks.map((bookmark, index) => {
+    const categoryId = resolveCategoryId(bookmark);
+    return {
+      index,
+      bookmark: solidifyBackupPrivacy(bookmark, categoryId),
+      categoryId,
+    };
+  });
   if (!categoryImport.backupHasSystemCommon && categoryImport.commonCategoryId !== null) {
     const commonId = categoryImport.commonCategoryId;
     const commonPrivate = categoryPrivacy.get(commonId) === 'private';
@@ -383,8 +462,12 @@ export async function importTransferData(
       }
       const sourceCategoryId = resolveCategoryId(originalBookmark);
       if (sourceCategoryId === commonId) continue;
+      const sourceSlug = originalBookmark.categorySlug
+        ? slugify(originalBookmark.categorySlug)
+        : '';
       const sourceEffectivePrivate =
         originalBookmark.visibility === 'private' ||
+        Boolean(sourceSlug && backupEffectivePrivate.get(sourceSlug)) ||
         (sourceCategoryId !== null && categoryPrivacy.get(sourceCategoryId) === 'private');
       const syntheticVisibility: Visibility =
         sourceEffectivePrivate && !commonPrivate
@@ -493,7 +576,10 @@ export async function importTransferData(
           });
         log?.count('bookmarksCreated', created.length);
         await replaceTags(
-          created.map((row, index) => ({ bookmarkId: row.id, names: chunk[index].bookmark.tags })),
+          created.map((row, index) => ({
+            bookmarkId: row.id,
+            names: chunk[index].bookmark.tags ?? [],
+          })),
         );
       }
     },
@@ -508,17 +594,34 @@ export async function importTransferData(
         const statements = chunk.map(({ id, bookmark, categoryId }) =>
           db
             .update(bookmarks)
-            .set({
-              title: bookmark.title,
-              description: bookmark.description ?? null,
-              iconUrl: bookmark.iconUrl ?? null,
-              ...(bookmark.sortOrder !== undefined ? { sortOrder: bookmark.sortOrder } : {}),
-              categoryId,
-              ...(bookmark.visibility !== undefined ? { visibility: bookmark.visibility } : {}),
-              archivedAt: bookmark.archivedAt ?? null,
-              deletedAt: bookmark.deletedAt ?? null,
-              updatedAt: sql`CURRENT_TIMESTAMP`,
-            })
+            .set(
+              isHtmlImport
+                ? {
+                    title: bookmark.title,
+                    ...(bookmark.description !== undefined && bookmark.description !== null
+                      ? { description: bookmark.description }
+                      : {}),
+                    ...(bookmark.iconUrl ? { iconUrl: bookmark.iconUrl } : {}),
+                    categoryId,
+                    ...(bookmark.visibility !== undefined
+                      ? { visibility: bookmark.visibility }
+                      : {}),
+                    updatedAt: sql`CURRENT_TIMESTAMP`,
+                  }
+                : {
+                    title: bookmark.title,
+                    description: bookmark.description ?? null,
+                    iconUrl: bookmark.iconUrl ?? null,
+                    ...(bookmark.sortOrder !== undefined ? { sortOrder: bookmark.sortOrder } : {}),
+                    categoryId,
+                    ...(bookmark.visibility !== undefined
+                      ? { visibility: bookmark.visibility }
+                      : {}),
+                    archivedAt: bookmark.archivedAt ?? null,
+                    deletedAt: bookmark.deletedAt ?? null,
+                    updatedAt: sql`CURRENT_TIMESTAMP`,
+                  },
+            )
             .where(eq(bookmarks.id, id)),
         );
         await db

@@ -14,6 +14,7 @@ import { getAdminStats } from '../../src/worker/services/admin';
 import { createBookmark, updateBookmark } from '../../src/worker/services/bookmarks';
 import { createCategory, reorderCategories } from '../../src/worker/services/categories';
 import { importTransferData } from '../../src/worker/services/transfer';
+import { exportTransferStream } from '../../src/worker/services/transfer-export';
 import { parseHtml } from '../../src/worker/transfer/html';
 import { parseJson } from '../../src/worker/transfer/json';
 
@@ -218,13 +219,18 @@ describe('metadata SSRF, redirect, and icon protocol protection', () => {
     'http://192.168.1.1/',
     'http://10.0.0.1/',
     'http://[::1]/',
+    'http://[::ffff:0:127.0.0.1]/',
+    'http://[::127.0.0.1]/',
+    'http://[64:ff9b::127.0.0.1]/',
+    'http://[2002:7f00:0001::1]/',
+    'http://[2001:db8::1]/',
+    'http://[fec0::1]/',
   ])('blocks private metadata target without calling fetch: %s', async (target) => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
 
     const result = await fetchBookmarkMetadata(target, faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.error);
     expect(result.metadata.partial).toBe(true);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -256,13 +262,11 @@ describe('metadata SSRF, redirect, and icon protocol protection', () => {
       faviconOpts,
     );
     expect(blocked.ok).toBe(true);
-    if (!blocked.ok) throw new Error(blocked.error);
     expect(blocked.metadata.partial).toBe(true);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
 
     const safe = await fetchBookmarkMetadata('https://redirect-public.example.com/', faviconOpts);
     expect(safe.ok).toBe(true);
-    if (!safe.ok) throw new Error(safe.error);
     expect(safe.metadata.partial).toBeUndefined();
     expect(safe.metadata.title).toBe('Safe Page');
     expect(safe.metadata.iconUrl).toBe('https://icons.example.com/redirect-public.example.com.ico');
@@ -285,6 +289,49 @@ describe('correctness, FTS, cursor UTF-8, error mapping, and concurrency', () =>
     );
     expect(offsetSearch.status).toBe(200);
     expect(await offsetSearch.json()).toEqual({ items: [], nextCursor: null, total: 0 });
+
+    const nulSearch = await exports.default.fetch(
+      `${API}/bookmarks/search?q=${encodeURIComponent('a\u0000b')}`,
+    );
+    expect(nulSearch.status).toBe(200);
+    expect(await nulSearch.json()).toEqual({ items: [], nextCursor: null });
+
+    const controlUrl = await exports.default.fetch(`${API}/bookmarks`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ title: 'Bad Ctrl', url: 'https://example.com\nfoo' }),
+    });
+    expect(controlUrl.status).toBe(400);
+
+    const dashCategory = await exports.default.fetch(`${API}/categories`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: '---' }),
+    });
+    expect(dashCategory.status).toBe(400);
+
+    const tooManyEngines = await exports.default.fetch(`${API}/settings`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        searchEngines: Array.from({ length: 18 }, (_, i) => ({
+          id: `custom-${i}`,
+          name: `Custom ${i}`,
+          url: `https://search-${i}.example.com/?q={query}`,
+          builtin: false,
+        })),
+      }),
+    });
+    expect(tooManyEngines.status).toBe(400);
+  });
+
+  it('uses bookmarks_url_normalized_active_idx for active import matching', async () => {
+    const plan = await env.DB.prepare(
+      `EXPLAIN QUERY PLAN SELECT id FROM bookmarks WHERE deleted_at IS NULL AND url_normalized IN ('https://a.example.com')`,
+    ).all<{ detail: string }>();
+    expect(
+      plan.results.some((row) => row.detail.includes('bookmarks_url_normalized_active_idx')),
+    ).toBe(true);
   });
 
   it('rejects excessive offset values', async () => {
@@ -464,5 +511,12 @@ describe('D1 query budgets', () => {
        WHERE c.slug = 'child-39'`,
     ).first<{ parent_slug: string }>();
     expect(linked?.parent_slug).toBe('root-19');
+
+    // 验证 HTML 导出在 60+ 分类下不再按分类发起 N+1 查询，查询数远低于 D1 Free 50 次上限。
+    const exportObs = observeDb();
+    const stream = await exportTransferStream(exportObs.db, 'html');
+    const htmlOutput = await new Response(stream).text();
+    expect(htmlOutput).toContain('https://batch-cat.example.com');
+    expect(exportObs.queries.length).toBeLessThanOrEqual(5);
   });
 });

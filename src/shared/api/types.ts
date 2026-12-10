@@ -17,6 +17,8 @@ export type Bookmark = {
   url: string;
   description: string | null;
   iconUrl: string | null;
+  /** 服务端签名的同源缓存图标代理地址（公网书签享边缘缓存，私有书签仅私有缓存，内网书签为 null）。 */
+  iconProxyUrl?: string | null;
   sortOrder: number;
   categoryId: number | null;
   categorySlug: string | null;
@@ -89,6 +91,7 @@ export type MetadataPreview = {
   title: string;
   description: string;
   iconUrl: string;
+  iconProxyUrl?: string | null;
   keywords: string[];
   language: string;
   partial?: boolean;
@@ -104,6 +107,7 @@ export type MetadataPreview = {
 export type FaviconPreview = {
   url: string;
   iconUrl: string;
+  iconProxyUrl?: string | null;
   source: 'proxy' | 'none';
 };
 

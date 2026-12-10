@@ -45,9 +45,6 @@ describe('bookmark metadata', () => {
 
     const result = await fetchBookmarkMetadata('https://familypro.io/', faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
 
     expect(result.metadata.title).toBe('Clean FamilyPro Title');
     expect(result.metadata.title).not.toContain('@context');
@@ -79,9 +76,6 @@ describe('bookmark metadata', () => {
 
     const result = await fetchBookmarkMetadata('https://ldcstore.com/', faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
 
     expect(result.metadata.title).toBe('LD士多-LinuxDo站点积分兑换中心');
     expect(result.metadata.title).not.toContain('MXA.init');
@@ -100,9 +94,6 @@ describe('bookmark metadata', () => {
 
     const result = await fetchBookmarkMetadata('https://large.example.com/page', faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) {
-      throw new Error(result.error);
-    }
 
     expect(result.metadata.partial).toBe(true);
     expect(result.metadata.title).toBe('large.example.com');
@@ -128,7 +119,6 @@ describe('bookmark metadata', () => {
       );
       const result = await fetchBookmarkMetadata('https://broken.example.com/page', faviconOpts);
       expect(result.ok).toBe(true);
-      if (!result.ok) throw new Error(result.error);
       expect(result.metadata).toMatchObject({
         partial: true,
         title: 'broken.example.com',
@@ -153,7 +143,6 @@ describe('bookmark metadata', () => {
     );
     const result = await fetchBookmarkMetadata('https://original.example.com/', faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.error);
     expect(result.metadata.url).toBe('https://original.example.com/');
     expect(result.metadata.iconUrl).toBe('https://destination.example.com/folder/icon.png');
     expect(result.metadata.metadata.canonical_url).toBe(
@@ -181,7 +170,6 @@ describe('bookmark metadata', () => {
     );
     const result = await fetchBookmarkMetadata('https://bounded.example.com/', faviconOpts);
     expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.error);
     expect(result.metadata.title).toBe('Bounded title');
     expect(cancel).toHaveBeenCalledOnce();
   });

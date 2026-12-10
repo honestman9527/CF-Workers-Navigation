@@ -5,6 +5,7 @@ import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import { bookmarkTags, tags } from '../schema';
 import { slugify } from '../slug';
+import { joinedPublicBookmarkCondition } from '../visibility';
 import { ServiceError } from './errors';
 
 type TagRow = {
@@ -48,8 +49,7 @@ function tagSelect(authed = true) {
     SELECT t.id, t.name, t.slug,
       COUNT(CASE
         WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL
-          AND b.visibility = 'public'
-          AND (c.id IS NULL OR (c.visibility = 'public' AND (cp.id IS NULL OR cp.visibility = 'public')))
+          AND ${joinedPublicBookmarkCondition}
         THEN 1
       END) AS bookmark_count
     FROM tags t

@@ -10,9 +10,9 @@ import { createTransferLog } from '../observability';
 import { ServiceError } from '../services/errors';
 import { importTransferData } from '../services/transfer';
 import { exportTransferStream, prepareTransferExport } from '../services/transfer-export';
-import { detectFormat } from '../transfer/detect';
+import { detectTransferFormat, type DetectedTransfer } from '../transfer/detect';
 import { parseHtml } from '../transfer/html';
-import { parseJson } from '../transfer/json';
+import { parseJson, parseJsonObject } from '../transfer/json';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 
@@ -97,8 +97,6 @@ transferRoutes.get('/export', async (c) => {
       'Content-Disposition',
       `attachment; filename="nav-export-${timestampForFilename()}.${format}"`,
     );
-    c.header('Cache-Control', 'private, no-store');
-    c.header('X-Content-Type-Options', 'nosniff');
     c.header('Content-Security-Policy', 'sandbox');
     return c.body(body);
   } catch (error) {
@@ -119,12 +117,12 @@ transferRoutes.post('/import', async (c) => {
       return jsonError(c, 413, 'too_large', `文件过大（超过 ${MAX_IMPORT_BYTES / 1024 / 1024}MB）`);
     }
     log.phase('parse');
-    let format: 'html' | 'json';
+    let detected: DetectedTransfer;
     try {
-      format =
+      detected =
         requestedFormat === 'auto'
-          ? detectFormat(filenameFromContentType(c.req.header('Content-Type') ?? ''), body)
-          : requestedFormat;
+          ? detectTransferFormat(filenameFromContentType(c.req.header('Content-Type') ?? ''), body)
+          : { format: requestedFormat };
     } catch (error) {
       log.finish('rejected', error);
       return jsonError(
@@ -134,10 +132,15 @@ transferRoutes.post('/import', async (c) => {
         error instanceof Error ? error.message : '无法识别文件格式',
       );
     }
-    log.format(format);
+    log.format(detected.format);
     let data: TransferData;
     try {
-      data = format === 'json' ? parseJson(body) : parseHtml(body);
+      data =
+        detected.format === 'json'
+          ? detected.parsed !== undefined
+            ? parseJsonObject(detected.parsed)
+            : parseJson(body)
+          : parseHtml(body);
     } catch (error) {
       log.finish('rejected', error);
       return jsonError(

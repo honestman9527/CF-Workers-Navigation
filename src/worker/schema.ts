@@ -100,6 +100,9 @@ export const bookmarks = sqliteTable(
     uniqueIndex('bookmarks_uncategorized_url_normalized_idx')
       .on(table.urlNormalized)
       .where(sql`${table.deletedAt} IS NULL AND ${table.categoryId} IS NULL`),
+    index('bookmarks_url_normalized_active_idx')
+      .on(table.urlNormalized)
+      .where(sql`${table.deletedAt} IS NULL`),
     index('bookmarks_url_normalized_deleted_idx')
       .on(table.urlNormalized)
       .where(sql`${table.deletedAt} IS NOT NULL`),

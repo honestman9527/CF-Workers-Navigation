@@ -9,7 +9,8 @@ export type TransferBookmark = {
   isPinned?: boolean;
   sortOrder?: number;
   categorySlug?: string | null;
-  tags: string[];
+  /** HTML 导入不包含标签概念，使用 undefined 表示更新时保留原标签；JSON 传数组（含空数组表示清空）。 */
+  tags?: string[];
   archivedAt?: string | null;
   deletedAt?: string | null;
   addedAt?: string | null;
@@ -26,6 +27,8 @@ export type TransferCategory = {
 
 export type TransferData = {
   version: 1 | 2;
+  /** 导入源格式（HTML 不含标签/归档/完整图标元数据，strategy=update 时需保留已有字段）。 */
+  sourceFormat?: ExportFormat;
   exportedAt: string;
   bookmarks: TransferBookmark[];
   categories?: TransferCategory[];

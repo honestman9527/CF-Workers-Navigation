@@ -3,7 +3,7 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import type { Settings, Visibility } from '../shared/api/types';
 import type { SearchEngine } from '../shared/search';
 
-import { eq, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 
 import { DEFAULT_SEARCH_ENGINES } from '../shared/search';
 import { settings } from './schema';
@@ -74,8 +74,10 @@ function parseSearchEngines(raw: string): SearchEngine[] {
   return DEFAULT_SEARCH_ENGINES;
 }
 
+export const MAX_SEARCH_ENGINES = 20;
+
 /** 内置引擎不可删除且 builtin 标记不可被篡改：写入前补回缺失的内置项。 */
-function withBuiltinEngines(engines: SearchEngine[]): SearchEngine[] {
+export function withBuiltinEngines(engines: SearchEngine[]): SearchEngine[] {
   const merged = engines.map((engine) =>
     BUILTIN_ENGINE_IDS.has(engine.id) ? { ...engine, builtin: true } : engine,
   );
@@ -117,6 +119,22 @@ export async function getDefaultVisibility(
   return raw === 'public' ? 'public' : 'private';
 }
 
+/** 轻量读取图标代理配置，供书签列表与图标代理端点并发复用。 */
+export async function getFaviconSettings(
+  db: DrizzleD1Database,
+): Promise<{ faviconProxyUrl: string; faviconProxyEnabled: boolean }> {
+  const rows = await db
+    .select({ key: settings.key, value: settings.value })
+    .from(settings)
+    .where(inArray(settings.key, ['favicon_proxy_url', 'favicon_proxy_enabled']));
+  const map = new Map(rows.map((row) => [row.key, row.value]));
+  return {
+    faviconProxyUrl: map.get('favicon_proxy_url') ?? DEFAULTS.favicon_proxy_url,
+    faviconProxyEnabled:
+      (map.get('favicon_proxy_enabled') ?? DEFAULTS.favicon_proxy_enabled) === 'true',
+  };
+}
+
 export async function getSettings(db: DrizzleD1Database): Promise<SettingsConfig> {
   const rows = await db.select().from(settings);
 
@@ -142,6 +160,14 @@ export async function updateSettings(
     partial.searchEngines !== undefined
       ? { ...partial, searchEngines: withBuiltinEngines(partial.searchEngines) }
       : { ...partial };
+
+  if (input.searchEngines !== undefined && input.searchEngines.length > MAX_SEARCH_ENGINES) {
+    throw new ServiceError(
+      400,
+      'validation_error',
+      `searchEngines must contain at most ${MAX_SEARCH_ENGINES} engines including built-ins`,
+    );
+  }
 
   if (input.searchEngines !== undefined || input.defaultEngineId !== undefined) {
     const current = await getSettings(db);

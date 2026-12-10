@@ -4,7 +4,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import {
-  clearSessionCookie,
+  clearSessionCookies,
   createSessionToken,
   getAdminPassword,
   isSecureRequest,
@@ -45,16 +45,13 @@ authRoutes.post('/login', async (c) => {
 });
 
 authRoutes.post('/logout', (c) => {
-  c.header('Set-Cookie', clearSessionCookie(isSecureRequest(c.req.url)));
-  return c.json({ ok: true });
-});
-
-authRoutes.get('/me', (c) => {
-  if (!c.get('authed')) {
-    return jsonError(c, 401, 'unauthorized', 'Authentication required');
+  for (const cookie of clearSessionCookies(isSecureRequest(c.req.url))) {
+    c.header('Set-Cookie', cookie, { append: true });
   }
-
+  c.header('Clear-Site-Data', '"cookies"');
   return c.json({ ok: true });
 });
+
+authRoutes.get('/me', (c) => c.json({ ok: true }));
 
 export default authRoutes;

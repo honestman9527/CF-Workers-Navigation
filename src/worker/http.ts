@@ -8,6 +8,14 @@ import { jsonError } from './errors';
 import { ServiceError } from './services/errors';
 
 export async function parseJson(c: Context<AppEnv>) {
+  const contentType = c.req.header('Content-Type') ?? '';
+  const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase();
+  if (mediaType !== 'application/json') {
+    return {
+      ok: false as const,
+      response: jsonError(c, 415, 'validation_error', 'Content-Type must be application/json'),
+    };
+  }
   try {
     return { ok: true as const, body: (await c.req.json()) as unknown };
   } catch {

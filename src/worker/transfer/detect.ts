@@ -1,34 +1,35 @@
 import type { ExportFormat } from './types';
 
-export function detectFormat(filename: string, content: string): ExportFormat {
+const HTML_SNIFF_WINDOW = 4096;
+
+function looksLikeBookmarkHtml(content: string): boolean {
+  const head = content.slice(0, HTML_SNIFF_WINDOW);
+  return /<!doctype\s+netscape/i.test(head) || /<dl[^>]*>/i.test(head) || /<h3[^>]*>/i.test(head);
+}
+
+export type DetectedTransfer = { format: 'html' } | { format: 'json'; parsed?: unknown };
+
+/** 识别导入文件格式；当通过 JSON.parse 探测命中时保留解析结果，避免后续重复解析大文件。 */
+export function detectTransferFormat(filename: string, content: string): DetectedTransfer {
   const ext = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
-  const trimmed = content.slice(0, 512);
-
-  const looksLikeHtml =
-    /<!doctype\s+netscape/i.test(trimmed) ||
-    /<dl[^>]*>/i.test(trimmed) ||
-    /<h3[^>]*>/i.test(trimmed);
-
-  if (ext === 'html' || ext === 'htm') {
-    if (looksLikeHtml) {
-      return 'html';
-    }
-  }
 
   if (ext === 'json') {
-    return 'json';
+    return { format: 'json' };
   }
 
-  if (looksLikeHtml) {
-    return 'html';
+  if (looksLikeBookmarkHtml(content)) {
+    return { format: 'html' };
   }
 
   try {
-    JSON.parse(content);
-    return 'json';
+    return { format: 'json', parsed: JSON.parse(content) };
   } catch {
     // not json
   }
 
   throw new Error('无法识别文件格式，请使用 HTML（浏览器书签）或 JSON（nav 备份）');
+}
+
+export function detectFormat(filename: string, content: string): ExportFormat {
+  return detectTransferFormat(filename, content).format;
 }

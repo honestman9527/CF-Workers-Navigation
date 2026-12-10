@@ -3,7 +3,6 @@ import type { AppEnv } from '../types';
 import { Hono } from 'hono';
 import { z } from 'zod';
 
-import { jsonError } from '../errors';
 import {
   handleServiceError,
   idParamSchema,
@@ -13,6 +12,11 @@ import {
   parseJson,
   cursorSchema,
 } from '../http';
+import {
+  attachBookmarkIconProxies,
+  attachBookmarkIconProxy,
+  buildSignedIconProxyUrl,
+} from '../icon-proxy';
 import { faviconUrlFor, fetchBookmarkMetadata } from '../metadata';
 import {
   archiveBookmark,
@@ -27,7 +31,7 @@ import {
   searchBookmarks,
   updateBookmark,
 } from '../services/bookmarks';
-import { getSettings } from '../settings';
+import { getFaviconSettings, getSettings } from '../settings';
 import { httpUrlSchema } from '../validation';
 
 const bookmarkInputSchema = z.object({
@@ -59,48 +63,11 @@ const bookmarksRoutes = new Hono<AppEnv>();
 bookmarksRoutes.get('/search', async (c) => {
   try {
     const query = z.string().trim().min(1).max(100).parse(c.req.query('q'));
-    const page = await searchBookmarks(
-      c.get('db'),
-      query,
-      {
-        view: viewSchema.parse(c.req.query('view')),
-        category: slugQuerySchema.parse(c.req.query('category')),
-        categoryOnly: parseBooleanQuery(c.req.query('categoryOnly')),
-        tag: slugQuerySchema.parse(c.req.query('tag')),
-        untagged: parseBooleanQuery(c.req.query('untagged')),
-        cursor: cursorSchema.parse(c.req.query('cursor')),
-        limit: limitSchema.parse(c.req.query('limit')),
-        offset: offsetSchema.parse(c.req.query('offset')),
-      },
-      c.get('authed'),
-    );
-    return c.json(page);
-  } catch (error) {
-    return handleServiceError(c, error);
-  }
-});
-
-bookmarksRoutes.get('/metadata', async (c) => {
-  const url = metadataQuerySchema.parse(c.req.query('url'));
-  const result = await fetchBookmarkMetadata(url, await getSettings(c.get('db')));
-  if (!result.ok) {
-    if (result.error === 'Invalid URL') return jsonError(c, 400, 'validation_error', result.error);
-    return jsonError(c, 502, 'bad_gateway', result.error);
-  }
-  return c.json(result.metadata);
-});
-
-bookmarksRoutes.get('/favicon', async (c) => {
-  const url = metadataQuerySchema.parse(c.req.query('url'));
-  const iconUrl = faviconUrlFor(url, await getSettings(c.get('db')));
-  return c.json({ url, iconUrl, source: iconUrl ? ('proxy' as const) : ('none' as const) });
-});
-
-bookmarksRoutes.get('/', async (c) => {
-  try {
-    return c.json(
-      await listBookmarks(
-        c.get('db'),
+    const db = c.get('db');
+    const [page, faviconOpts] = await Promise.all([
+      searchBookmarks(
+        db,
+        query,
         {
           view: viewSchema.parse(c.req.query('view')),
           category: slugQuerySchema.parse(c.req.query('category')),
@@ -113,7 +80,72 @@ bookmarksRoutes.get('/', async (c) => {
         },
         c.get('authed'),
       ),
-    );
+      getFaviconSettings(db),
+    ]);
+    return c.json({
+      ...page,
+      items: await attachBookmarkIconProxies(c.env, page.items, faviconOpts),
+    });
+  } catch (error) {
+    return handleServiceError(c, error);
+  }
+});
+
+bookmarksRoutes.get('/metadata', async (c) => {
+  const url = metadataQuerySchema.parse(c.req.query('url'));
+  const faviconOpts = await getFaviconSettings(c.get('db'));
+  const result = await fetchBookmarkMetadata(url, faviconOpts);
+  const iconProxyUrl = await buildSignedIconProxyUrl(c.env, {
+    pageUrl: url,
+    iconUrl: result.metadata.iconUrl,
+    scope: 'private',
+    faviconOpts,
+  });
+  return c.json({ ...result.metadata, iconProxyUrl });
+});
+
+bookmarksRoutes.get('/favicon', async (c) => {
+  const url = metadataQuerySchema.parse(c.req.query('url'));
+  const faviconOpts = await getFaviconSettings(c.get('db'));
+  const iconUrl = faviconUrlFor(url, faviconOpts);
+  const iconProxyUrl = await buildSignedIconProxyUrl(c.env, {
+    pageUrl: url,
+    iconUrl,
+    scope: 'private',
+    faviconOpts,
+  });
+  return c.json({
+    url,
+    iconUrl,
+    iconProxyUrl,
+    source: iconUrl ? ('proxy' as const) : ('none' as const),
+  });
+});
+
+bookmarksRoutes.get('/', async (c) => {
+  try {
+    const db = c.get('db');
+    const [page, faviconOpts] = await Promise.all([
+      listBookmarks(
+        db,
+        {
+          view: viewSchema.parse(c.req.query('view')),
+          category: slugQuerySchema.parse(c.req.query('category')),
+          categoryOnly: parseBooleanQuery(c.req.query('categoryOnly')),
+          tag: slugQuerySchema.parse(c.req.query('tag')),
+          untagged: parseBooleanQuery(c.req.query('untagged')),
+          cursor: cursorSchema.parse(c.req.query('cursor')),
+          limit: limitSchema.parse(c.req.query('limit')),
+          offset: offsetSchema.parse(c.req.query('offset')),
+        },
+        c.get('authed'),
+      ),
+      getFaviconSettings(db),
+    ]);
+    return c.json({
+      ...page,
+      items: await attachBookmarkIconProxies(c.env, page.items, faviconOpts),
+    });
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -125,14 +157,12 @@ bookmarksRoutes.post('/', async (c) => {
   try {
     const input = bookmarkInputSchema.parse(body.body);
     const db = c.get('db');
-    const settings =
-      input.iconUrl === undefined || input.visibility === undefined
-        ? await getSettings(db)
-        : undefined;
-    if (input.iconUrl === undefined && settings) {
+    const settings = await getSettings(db);
+    if (input.iconUrl === undefined) {
       input.iconUrl = faviconUrlFor(input.url, settings) || null;
     }
-    return c.json(await createBookmark(db, input, settings), 201);
+    const created = await createBookmark(db, input, settings);
+    return c.json(await attachBookmarkIconProxy(c.env, created, settings), 201);
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -152,9 +182,12 @@ bookmarksRoutes.post('/reorder', async (c) => {
 
 bookmarksRoutes.get('/:id{[0-9]+}', async (c) => {
   try {
-    return c.json(
-      await getBookmark(c.get('db'), idParamSchema.parse(c.req.param('id')), c.get('authed')),
-    );
+    const db = c.get('db');
+    const [bookmark, faviconOpts] = await Promise.all([
+      getBookmark(db, idParamSchema.parse(c.req.param('id')), c.get('authed')),
+      getFaviconSettings(db),
+    ]);
+    return c.json(await attachBookmarkIconProxy(c.env, bookmark, faviconOpts));
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -164,13 +197,16 @@ bookmarksRoutes.put('/:id', async (c) => {
   const body = await parseJson(c);
   if (!body.ok) return body.response;
   try {
-    return c.json(
-      await updateBookmark(
-        c.get('db'),
+    const db = c.get('db');
+    const [updated, faviconOpts] = await Promise.all([
+      updateBookmark(
+        db,
         idParamSchema.parse(c.req.param('id')),
         bookmarkUpdateSchema.parse(body.body),
       ),
-    );
+      getFaviconSettings(db),
+    ]);
+    return c.json(await attachBookmarkIconProxy(c.env, updated, faviconOpts));
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -181,10 +217,12 @@ bookmarksRoutes.post('/:id/copy', async (c) => {
   if (!body.ok) return body.response;
   try {
     const input = copySchema.parse(body.body);
-    return c.json(
-      await copyBookmark(c.get('db'), idParamSchema.parse(c.req.param('id')), input.categoryId),
-      201,
-    );
+    const db = c.get('db');
+    const [copied, faviconOpts] = await Promise.all([
+      copyBookmark(db, idParamSchema.parse(c.req.param('id')), input.categoryId),
+      getFaviconSettings(db),
+    ]);
+    return c.json(await attachBookmarkIconProxy(c.env, copied, faviconOpts), 201);
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -192,7 +230,12 @@ bookmarksRoutes.post('/:id/copy', async (c) => {
 
 bookmarksRoutes.post('/:id/archive', async (c) => {
   try {
-    return c.json(await archiveBookmark(c.get('db'), idParamSchema.parse(c.req.param('id'))));
+    const db = c.get('db');
+    const [archived, faviconOpts] = await Promise.all([
+      archiveBookmark(db, idParamSchema.parse(c.req.param('id'))),
+      getFaviconSettings(db),
+    ]);
+    return c.json(await attachBookmarkIconProxy(c.env, archived, faviconOpts));
   } catch (error) {
     return handleServiceError(c, error);
   }
@@ -200,7 +243,12 @@ bookmarksRoutes.post('/:id/archive', async (c) => {
 
 bookmarksRoutes.post('/:id/restore', async (c) => {
   try {
-    return c.json(await restoreBookmark(c.get('db'), idParamSchema.parse(c.req.param('id'))));
+    const db = c.get('db');
+    const [restored, faviconOpts] = await Promise.all([
+      restoreBookmark(db, idParamSchema.parse(c.req.param('id'))),
+      getFaviconSettings(db),
+    ]);
+    return c.json(await attachBookmarkIconProxy(c.env, restored, faviconOpts));
   } catch (error) {
     return handleServiceError(c, error);
   }

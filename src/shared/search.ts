@@ -11,6 +11,8 @@ export type SearchEngine = {
   url: string;
   /** 用于 UI 展示的图标 URL（可选，缺省取 favicon）。 */
   iconUrl?: string;
+  /** 服务端签名的同源缓存图标代理地址。 */
+  iconProxyUrl?: string | null;
   /** 是否为内置（内置项不可删除，仅可编辑）。 */
   builtin: boolean;
 };
@@ -46,7 +48,7 @@ export function buildSearchUrl(engine: SearchEngine, query: string): string {
 
 /** 根据 origin 拼接 favicon 代理 URL（与后端默认代理一致）。 */
 export function faviconFor(domain: string): string {
-  return `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
+  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
 }
 
 /** 从 URL 提取域名。 */
@@ -56,13 +58,6 @@ export function domainOf(url: string): string {
   } catch {
     return url;
   }
-}
-
-/** 优先书签自带 iconUrl，否则回退域名 favicon。 */
-export function resolveBookmarkIcon(iconUrl: string | null | undefined, pageUrl: string): string {
-  const trimmed = iconUrl?.trim();
-  if (trimmed) return trimmed;
-  return faviconFor(domainOf(pageUrl));
 }
 
 /**

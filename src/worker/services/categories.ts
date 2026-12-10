@@ -2,18 +2,20 @@ import type { CategorySystemKey, Visibility } from '../../shared/api/types';
 import type { Category as CategoryDto, CategoryInput } from '../../shared/api/types';
 import type { Db } from '../types';
 
-import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 
 import { UNCATEGORIZED_SLUG } from '../../shared/api/types';
 import { CATEGORY_DEPTH_MESSAGE, SYSTEM_CATEGORY_MESSAGE } from '../../shared/category-rules';
 import { bookmarks, categories } from '../schema';
 import { getDefaultVisibility } from '../settings';
 import { slugify } from '../slug';
-import { privateCategoryIds } from '../visibility';
+import {
+  joinedCategoryEffectiveVisibility,
+  joinedPublicCategoryCondition,
+  privateCategoryIds,
+} from '../visibility';
 import { ServiceError } from './errors';
-
-// 每条 CASE WHEN 批量排序语句绑定 30 * 3 = 90 个参数（低于 D1 100 参数硬上限）。
-const REORDER_CHUNK_SIZE = 30;
+import { batchUpdateSortOrders } from './reorder';
 
 type CategoryRow = {
   visibility: Visibility;
@@ -69,11 +71,11 @@ function normalizeName(input: string | undefined, label: string): string {
 function categorySelect(authed = true) {
   return sql`
     SELECT c.visibility,
-      CASE WHEN c.visibility = 'private' OR parent.visibility = 'private' THEN 'private' ELSE 'public' END AS effective_visibility,
+      ${joinedCategoryEffectiveVisibility} AS effective_visibility,
       c.id, c.parent_id, c.system_key, c.name, c.slug, c.icon, c.sort_order,
       COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND b.visibility = 'public'`} THEN 1 END) AS bookmark_count
     FROM categories c
-    LEFT JOIN categories parent ON parent.id = c.parent_id
+    LEFT JOIN categories cp ON cp.id = c.parent_id
     LEFT JOIN bookmarks b ON b.category_id = c.id
   `;
 }
@@ -91,7 +93,7 @@ async function getCategoryDto(db: Db, id: number): Promise<CategoryDto> {
 export async function listCategories(db: Db, authed: boolean): Promise<CategoryDto[]> {
   const rows = await db.all<CategoryRow>(sql`
     ${categorySelect(authed)}
-    ${authed ? sql`` : sql`WHERE c.visibility = 'public' AND (parent.id IS NULL OR parent.visibility = 'public')`}
+    ${authed ? sql`` : sql`WHERE ${joinedPublicCategoryCondition}`}
     GROUP BY c.id
     ORDER BY c.sort_order, c.name COLLATE NOCASE, c.id
   `);
@@ -133,6 +135,15 @@ async function assertRootParent(db: Db, parentId: number, movingId?: number): Pr
   }
 }
 
+async function nextCategorySortOrder(db: Db, parentId: number | null): Promise<number> {
+  const [orderRow] = await db.all<{ next_order: number }>(sql`
+    SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
+    FROM categories
+    WHERE ${parentId === null ? sql`parent_id IS NULL` : sql`parent_id = ${parentId}`}
+  `);
+  return Number(orderRow?.next_order ?? 0);
+}
+
 export async function createCategory(db: Db, input: CategoryInput): Promise<CategoryDto> {
   const name = normalizeName(input.name, '分类名称');
   const slug = slugify(name);
@@ -147,12 +158,7 @@ export async function createCategory(db: Db, input: CategoryInput): Promise<Cate
     .where(eq(categories.slug, slug));
   if (duplicate) throw new ServiceError(409, 'conflict', '同名分类已存在');
 
-  const [orderRow] = await db.all<{ next_order: number }>(sql`
-    SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order
-    FROM categories
-    WHERE ${parentId === null ? sql`parent_id IS NULL` : sql`parent_id = ${parentId}`}
-  `);
-  const sortOrder = Number(orderRow?.next_order ?? 0);
+  const sortOrder = await nextCategorySortOrder(db, parentId);
 
   const [created] = await db
     .insert(categories)
@@ -229,6 +235,9 @@ export async function updateCategory(
       await assertRootParent(db, targetParent, id);
     }
     updates.parentId = targetParent;
+    if (targetParent !== current.parentId) {
+      updates.sortOrder = await nextCategorySortOrder(db, targetParent);
+    }
   }
 
   if (input.visibility !== undefined) updates.visibility = input.visibility;
@@ -263,6 +272,7 @@ export async function deleteCategory(db: Db, id: number): Promise<void> {
       .update(categories)
       .set({
         parentId: sql`(SELECT parent_id FROM categories WHERE id = ${id})`,
+        sortOrder: sql`${categories.sortOrder} + COALESCE((SELECT MAX(sort_order) + 1 FROM categories WHERE parent_id IS (SELECT parent_id FROM categories WHERE id = ${id})), 0)`,
         visibility: sql`CASE WHEN ${categories.id} IN ${privateCategoryIds} THEN 'private' ELSE ${categories.visibility} END`,
         updatedAt: sql`CURRENT_TIMESTAMP`,
       })
@@ -317,19 +327,14 @@ export async function reorderCategories(db: Db, ids: number[]): Promise<void> {
   const parents = new Set(rows.map((row) => row.parentId ?? null));
   if (parents.size > 1) throw new ServiceError(400, 'validation_error', '只能对同一层级分类排序');
 
-  const statements = [];
-  for (let start = 0; start < unique.length; start += REORDER_CHUNK_SIZE) {
-    const chunk = unique.slice(start, start + REORDER_CHUNK_SIZE);
-    const cases = chunk.map((id, offset) => sql`WHEN ${id} THEN ${start + offset}`);
-    statements.push(
-      db
-        .update(categories)
-        .set({
-          sortOrder: sql`CASE ${categories.id} ${sql.join(cases, sql` `)} END`,
-          updatedAt: sql`CURRENT_TIMESTAMP`,
-        })
-        .where(inArray(categories.id, chunk)),
-    );
-  }
-  await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
+  const parentId = rows[0].parentId ?? null;
+  const parentGuard =
+    parentId === null ? isNull(categories.parentId) : eq(categories.parentId, parentId);
+  await batchUpdateSortOrders(
+    db,
+    categories,
+    categories.id,
+    unique.map((id, index) => ({ id, sortOrder: index })),
+    parentGuard,
+  );
 }

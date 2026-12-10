@@ -6,6 +6,7 @@ import { cleanMetadataText, cleanUrlValue } from './clean';
 
 const MAX_RAW_TITLE_LENGTH = 4096;
 const MAX_OPEN_GRAPH_VALUE_LENGTH = 1024;
+const MAX_SOCIAL_META_KEYS = 40;
 const MAX_PARSE_BYTES = 512 * 1024;
 
 export function createCollectedMeta(): CollectedMeta {
@@ -15,6 +16,7 @@ export function createCollectedMeta(): CollectedMeta {
     keywords: '',
     language: '',
     faviconUrl: '',
+    faviconPriority: 0,
     canonicalUrl: '',
     openGraph: {},
     twitter: {},
@@ -77,6 +79,25 @@ export class TitleHandler {
   }
 }
 
+function isRelativeOrHttpHref(href: string): boolean {
+  const lower = href.trim().toLowerCase();
+  if (!lower) return false;
+  if (lower.startsWith('http://') || lower.startsWith('https://')) return true;
+  // 排除显式非 HTTP scheme（data:, javascript:, vbscript:, blob:, mailto: 等）
+  return !/^[a-z][a-z0-9+.-]*:/i.test(lower);
+}
+
+function iconPriorityForRel(relTokens: string[]): number {
+  // 忽略 Safari 单色 pinned-tab mask-icon
+  if (relTokens.includes('mask-icon')) return 0;
+  if (relTokens.includes('icon') || relTokens.includes('shortcut')) {
+    if (relTokens.includes('icon')) return 3;
+  }
+  if (relTokens.some((token) => token.startsWith('apple-touch-icon'))) return 2;
+  if (relTokens.some((token) => token.includes('icon'))) return 1;
+  return 0;
+}
+
 export class MetadataElementHandler {
   constructor(private readonly collected: CollectedMeta) {}
 
@@ -104,11 +125,19 @@ export class MetadataElementHandler {
       return;
     }
 
-    if (key.startsWith('og:')) {
+    if (
+      key.startsWith('og:') &&
+      (key in this.collected.openGraph ||
+        Object.keys(this.collected.openGraph).length < MAX_SOCIAL_META_KEYS)
+    ) {
       this.collected.openGraph[key] = content;
     }
 
-    if (key.startsWith('twitter:')) {
+    if (
+      key.startsWith('twitter:') &&
+      (key in this.collected.twitter ||
+        Object.keys(this.collected.twitter).length < MAX_SOCIAL_META_KEYS)
+    ) {
       this.collected.twitter[key] = content;
     }
 
@@ -125,7 +154,7 @@ export class MetadataElementHandler {
     const rel = (element.getAttribute('rel') ?? '').toLowerCase();
     const href = cleanUrlValue(element.getAttribute('href') ?? '');
 
-    if (!href) {
+    if (!href || !isRelativeOrHttpHref(href)) {
       return;
     }
 
@@ -134,11 +163,9 @@ export class MetadataElementHandler {
       this.collected.canonicalUrl = href;
     }
 
-    if (
-      relTokens.some((token) => token.includes('icon')) &&
-      !this.collected.faviconUrl &&
-      !href.toLowerCase().startsWith('data:')
-    ) {
+    const priority = iconPriorityForRel(relTokens);
+    if (priority > this.collected.faviconPriority) {
+      this.collected.faviconPriority = priority;
       this.collected.faviconUrl = href;
     }
   }

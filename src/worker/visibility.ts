@@ -19,3 +19,16 @@ export const bookmarkEffectiveVisibility = sql`CASE
   THEN 'private' ELSE 'public' END`;
 export const categoryEffectiveVisibility = sql`CASE
   WHEN c.id IN ${privateCategoryIds} THEN 'private' ELSE 'public' END`;
+
+/** 供已 LEFT JOIN 父分类的查询复用的有效权限片段（alias: c / cp / b）。 */
+export const joinedCategoryEffectiveVisibility = sql`CASE
+  WHEN c.visibility = 'private' OR cp.visibility = 'private'
+  THEN 'private' ELSE 'public' END`;
+
+export const joinedBookmarkEffectiveVisibility = sql`CASE
+  WHEN b.visibility = 'private' OR c.visibility = 'private' OR cp.visibility = 'private'
+  THEN 'private' ELSE 'public' END`;
+
+export const joinedPublicCategoryCondition = sql`c.visibility = 'public' AND (cp.id IS NULL OR cp.visibility = 'public')`;
+
+export const joinedPublicBookmarkCondition = sql`b.visibility = 'public' AND (c.id IS NULL OR (${joinedPublicCategoryCondition}))`;

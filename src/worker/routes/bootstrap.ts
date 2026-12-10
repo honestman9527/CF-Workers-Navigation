@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { UNCATEGORIZED_SLUG } from '../../shared/api/types';
 import { COMMON_CATEGORY_SYSTEM_KEY } from '../../shared/category-rules';
 import { handleServiceError, parseBooleanQuery } from '../http';
+import { attachBookmarkIconProxies, attachEngineIconProxies } from '../icon-proxy';
 import { listBookmarks, searchBookmarks } from '../services/bookmarks';
 import { listCategories } from '../services/categories';
 import { listTags } from '../services/tags';
@@ -53,7 +54,10 @@ bootstrapRoutes.get('/', async (c) => {
       tag: c.req.query('tag') || undefined,
       mode: c.req.query('mode') || undefined,
     });
-    const untagged = parseBooleanQuery(c.req.query('untagged'));
+    const rawUntagged = c.req.query('untagged');
+    const untagged = query.tag
+      ? undefined
+      : parseBooleanQuery(rawUntagged === '' ? undefined : rawUntagged);
     const authed = c.get('authed');
     const db = c.get('db');
 
@@ -134,17 +138,30 @@ bootstrapRoutes.get('/', async (c) => {
       }
     }
 
+    const [proxiedEngines, proxiedFeeds] = await Promise.all([
+      attachEngineIconProxies(c.env, fullSettings.searchEngines, fullSettings),
+      Promise.all(
+        initialFeeds.map(async (entry) => ({
+          ...entry,
+          page: {
+            ...entry.page,
+            items: await attachBookmarkIconProxies(c.env, entry.page.items, fullSettings),
+          },
+        })),
+      ),
+    ]);
+
     const payload: BootstrapPayload = {
       authed,
       settings: {
-        searchEngines: fullSettings.searchEngines,
+        searchEngines: proxiedEngines,
         defaultEngineId: fullSettings.defaultEngineId,
         backgroundImageUrl: fullSettings.backgroundImageUrl,
         backgroundImageEnabled: fullSettings.backgroundImageEnabled,
       },
       categories,
       tags,
-      initialFeeds,
+      initialFeeds: proxiedFeeds,
       ...(authed
         ? {
             visibilityDefaults: {

@@ -1,6 +1,6 @@
 import type { FaviconOpts, MetadataResult, MetadataShape } from './types';
 
-import { isHttpUrl, isSafePublicHttpUrl } from '../validation';
+import { isSafePublicHttpUrl } from '../validation';
 import { normalizeLanguage, selectCleanText, splitKeywords } from './clean';
 import {
   createCollectedMeta,
@@ -30,10 +30,14 @@ function parseContentLength(value: string | null): number | null {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-function resolveSafeHttpUrl(href: string, baseUrl: string): string {
+const MAX_METADATA_URL_LENGTH = 2048;
+
+function resolveSafePublicUrl(href: string, baseUrl: string): string {
   try {
     const resolved = new URL(href, baseUrl).toString();
-    return isHttpUrl(resolved) ? resolved : '';
+    return resolved.length <= MAX_METADATA_URL_LENGTH && isSafePublicHttpUrl(resolved)
+      ? resolved
+      : '';
   } catch {
     return '';
   }
@@ -157,9 +161,11 @@ async function parseHtmlMetadata(url: string): Promise<MetadataShape | null> {
   );
   const keywords = splitKeywords(collected.keywords);
   const language = normalizeLanguage(collected.language);
-  const faviconUrl = collected.faviconUrl ? resolveSafeHttpUrl(collected.faviconUrl, finalUrl) : '';
+  const faviconUrl = collected.faviconUrl
+    ? resolveSafePublicUrl(collected.faviconUrl, finalUrl)
+    : '';
   const canonicalUrl = collected.canonicalUrl
-    ? resolveSafeHttpUrl(collected.canonicalUrl, finalUrl)
+    ? resolveSafePublicUrl(collected.canonicalUrl, finalUrl)
     : '';
 
   return {
@@ -207,18 +213,24 @@ function fallbackMetadata(url: string, opts: FaviconOpts): MetadataShape {
   };
 }
 
+export function formatFaviconTemplate(template: string, hostname: string): string {
+  const isHostPosition = /^https?:\/\/[^/?#]*\{domain\}/i.test(template);
+  const replacement = isHostPosition ? hostname : encodeURIComponent(hostname);
+  return template.replaceAll('{domain}', replacement);
+}
+
 export function faviconUrlFor(url: string, opts: FaviconOpts): string {
   if (!opts.faviconProxyEnabled) return '';
+  if (!isSafePublicHttpUrl(url)) return '';
   let hostname: string;
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
     hostname = parsed.hostname;
   } catch {
     return '';
   }
   if (!hostname) return '';
-  return opts.faviconProxyUrl.replaceAll('{domain}', encodeURIComponent(hostname));
+  return formatFaviconTemplate(opts.faviconProxyUrl, hostname);
 }
 
 export async function fetchBookmarkMetadata(

@@ -3,15 +3,15 @@ import type { CategorySystemKey } from '../../shared/api/types';
 import type { TransferBookmark, TransferCategory, TransferData } from './types';
 
 import { COMMON_CATEGORY_SYSTEM_KEY } from '../../shared/category-rules';
+import { slugify } from '../slug';
 import { isHttpUrl } from '../validation';
+import { normalizeSqliteTimestamp } from './time';
 
 const MAX_TITLE_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;
 const MAX_CATEGORY_NAME_LENGTH = 40;
 const MAX_TAG_NAME_LENGTH = 40;
 const MAX_URL_LENGTH = 2048;
-const TIMESTAMP_PATTERN =
-  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 function visibility(value: unknown): 'public' | 'private' | undefined {
   if (value === undefined) return undefined;
@@ -33,8 +33,9 @@ function syntaxError(input: string, error: SyntaxError): never {
 function normalizeHttpUrl(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > MAX_URL_LENGTH) return null;
+  if (!trimmed) return null;
   const candidate = /^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (candidate.length > MAX_URL_LENGTH) return null;
   return isHttpUrl(candidate) ? candidate : null;
 }
 
@@ -43,14 +44,6 @@ function normalizeIconUrl(value: unknown): string | null {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > MAX_URL_LENGTH) return null;
   return isHttpUrl(trimmed) ? trimmed : null;
-}
-
-function normalizeTimestamp(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
-  if (!trimmed || !TIMESTAMP_PATTERN.test(trimmed)) return null;
-  const parsed = Date.parse(trimmed.includes('T') ? trimmed : `${trimmed.replace(' ', 'T')}Z`);
-  return Number.isFinite(parsed) ? trimmed : null;
 }
 
 function normalizeTags(value: unknown): string[] {
@@ -66,8 +59,9 @@ function normalizeTags(value: unknown): string[] {
 }
 
 function normalizeCategorySlug(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  return value.trim().slice(0, 64);
+  if (typeof value !== 'string') return null;
+  const slug = slugify(value.trim()).slice(0, 64);
+  return slug || null;
 }
 
 function normalizeCategory(raw: unknown, index: number, errors: string[]): TransferCategory | null {
@@ -84,8 +78,7 @@ function normalizeCategory(raw: unknown, index: number, errors: string[]): Trans
     errors.push(`第 ${index + 1} 个分类缺少名称，已跳过`);
     return null;
   }
-  const slug =
-    typeof record.slug === 'string' && record.slug.trim() ? record.slug.trim().slice(0, 64) : '';
+  const slug = normalizeCategorySlug(record.slug) ?? '';
   const systemKey: CategorySystemKey | undefined =
     record.systemKey === COMMON_CATEGORY_SYSTEM_KEY ? COMMON_CATEGORY_SYSTEM_KEY : undefined;
   return {
@@ -130,9 +123,9 @@ function normalizeBookmark(raw: unknown, index: number, errors: string[]): Trans
     record.sortOrder >= 0
       ? record.sortOrder
       : undefined;
-  const addedAt = normalizeTimestamp(record.addedAt);
-  const archivedAt = normalizeTimestamp(record.archivedAt);
-  const deletedAt = normalizeTimestamp(record.deletedAt);
+  const addedAt = normalizeSqliteTimestamp(record.addedAt);
+  const archivedAt = normalizeSqliteTimestamp(record.archivedAt);
+  const deletedAt = normalizeSqliteTimestamp(record.deletedAt);
 
   return {
     title,
@@ -150,15 +143,8 @@ function normalizeBookmark(raw: unknown, index: number, errors: string[]): Trans
   };
 }
 
-export function parseJson(input: string): TransferData {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(input);
-  } catch (error) {
-    if (error instanceof SyntaxError) syntaxError(input, error);
-    throw error;
-  }
-
+/** 从已反序列化的 JSON 对象构建 TransferData，避免 format=auto 时重复全量 JSON.parse。 */
+export function parseJsonObject(parsed: unknown): TransferData {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('旧分类格式已不再支持，请使用包含 bookmarks 的标签备份');
   }
@@ -198,9 +184,21 @@ export function parseJson(input: string): TransferData {
 
   return {
     version: record.version === 2 ? 2 : 1,
+    sourceFormat: 'json',
     exportedAt:
       typeof record.exportedAt === 'string' ? record.exportedAt : new Date().toISOString(),
     categories,
     bookmarks,
   };
+}
+
+export function parseJson(input: string): TransferData {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input);
+  } catch (error) {
+    if (error instanceof SyntaxError) syntaxError(input, error);
+    throw error;
+  }
+  return parseJsonObject(parsed);
 }

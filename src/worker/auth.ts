@@ -6,9 +6,14 @@ import { createMiddleware } from 'hono/factory';
 
 import { jsonError } from './errors';
 
-const SESSION_COOKIE = 'nav_session';
+export const HOST_SESSION_COOKIE = '__Host-nav_session';
+export const LEGACY_SESSION_COOKIE = 'nav_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const AUTH_LOCKOUT_TTL_SECONDS = 60;
+const MAX_LOCAL_LOCKOUTS = 2048;
 const SESSION_PAYLOAD_PATTERN = /^v1\.(\d+)$/;
+
+const localAuthLockouts = new Map<string, number>();
 
 export function getAdminPassword(env: AppEnv['Bindings']): string | undefined {
   return typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.length > 0
@@ -40,7 +45,7 @@ function bearerToken(header: string | undefined) {
   return match ? (match[1] ?? '') : undefined;
 }
 
-function sessionSecret(env: AppEnv['Bindings']): string | undefined {
+export function sessionSecret(env: AppEnv['Bindings']): string | undefined {
   if (typeof env.SESSION_SECRET === 'string' && env.SESSION_SECRET.length > 0) {
     return env.SESSION_SECRET;
   }
@@ -71,13 +76,13 @@ function toBase64Url(bytes: ArrayBuffer | Uint8Array) {
   return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
-let cachedHmacSecret: string | undefined;
-let cachedHmacKeyPromise: Promise<CryptoKey> | undefined;
+const hmacKeyCache = new Map<string, Promise<CryptoKey>>();
 
 async function getHmacKey(secret: string): Promise<CryptoKey> {
-  if (cachedHmacSecret !== secret || !cachedHmacKeyPromise) {
-    cachedHmacSecret = secret;
-    cachedHmacKeyPromise = crypto.subtle
+  let cached = hmacKeyCache.get(secret);
+  if (!cached) {
+    if (hmacKeyCache.size >= 8) hmacKeyCache.clear();
+    cached = crypto.subtle
       .importKey(
         'raw',
         new TextEncoder().encode(secret),
@@ -86,19 +91,31 @@ async function getHmacKey(secret: string): Promise<CryptoKey> {
         ['sign'],
       )
       .catch((error) => {
-        if (cachedHmacSecret === secret) {
-          cachedHmacSecret = undefined;
-          cachedHmacKeyPromise = undefined;
-        }
+        hmacKeyCache.delete(secret);
         throw error;
       });
+    hmacKeyCache.set(secret, cached);
   }
-  return cachedHmacKeyPromise;
+  return cached;
 }
 
-async function hmacSign(secret: string, payload: string) {
+async function hmacSign(secret: string, payload: string, byteLength?: number) {
   const key = await getHmacKey(secret);
-  return toBase64Url(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload)));
+  const raw = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  const slice = byteLength ? new Uint8Array(raw, 0, byteLength) : new Uint8Array(raw);
+  return toBase64Url(slice);
+}
+
+/** 按用途域隔离的 HMAC-SHA256 签名，供图标代理等内部端点复用会话密钥缓存。 */
+export async function hmacSignWithPurpose(
+  env: AppEnv['Bindings'],
+  purpose: string,
+  payload: string,
+  byteLength?: number,
+): Promise<string | null> {
+  const secret = sessionSecret(env);
+  if (!secret) return null;
+  return hmacSign(`${purpose}:${secret}`, payload, byteLength);
 }
 
 export async function createSessionToken(env: AppEnv['Bindings']) {
@@ -110,7 +127,8 @@ export async function createSessionToken(env: AppEnv['Bindings']) {
   return `${payload}.${signature}`;
 }
 
-export async function verifySessionToken(env: AppEnv['Bindings'], token: string) {
+async function verifySessionToken(env: AppEnv['Bindings'], token: string) {
+  if (!getAdminPassword(env)) return false;
   const secret = sessionSecret(env);
   if (!secret) return false;
 
@@ -136,8 +154,9 @@ export async function verifySessionToken(env: AppEnv['Bindings'], token: string)
 }
 
 export function sessionCookie(token: string, secure: boolean) {
+  const cookieName = secure ? HOST_SESSION_COOKIE : LEGACY_SESSION_COOKIE;
   const parts = [
-    `${SESSION_COOKIE}=${token}`,
+    `${cookieName}=${token}`,
     'Path=/',
     'HttpOnly',
     'SameSite=Lax',
@@ -149,31 +168,105 @@ export function sessionCookie(token: string, secure: boolean) {
   return parts.join('; ');
 }
 
-export function clearSessionCookie(secure: boolean) {
-  const parts = [`${SESSION_COOKIE}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-  if (secure) {
-    parts.push('Secure');
-  }
-  return parts.join('; ');
+export function clearSessionCookies(secure: boolean): string[] {
+  const clear = (name: string, withSecure: boolean) => {
+    const parts = [`${name}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
+    if (withSecure) parts.push('Secure');
+    return parts.join('; ');
+  };
+  return secure
+    ? [clear(HOST_SESSION_COOKIE, true), clear(LEGACY_SESSION_COOKIE, true)]
+    : [clear(LEGACY_SESSION_COOKIE, false)];
 }
 
 export function isSecureRequest(url: string) {
   return new URL(url).protocol === 'https:';
 }
 
-/** Login and invalid Bearer attempts share the same per-site, per-client budget. */
-export async function limitAuthAttempts(c: Context<AppEnv>): Promise<Response | undefined> {
+function authClientKey(c: Context<AppEnv>): string {
   const host = new URL(c.req.url).hostname;
   const client = c.req.header('CF-Connecting-IP') ?? 'local';
-  const { success } = await c.env.AUTH_RATE_LIMITER.limit({ key: `auth:${host}:${client}` });
+  return `auth:${host}:${client}`;
+}
+
+function lockoutCacheRequest(key: string): Request {
+  return new Request(`https://auth-lockout.internal/${encodeURIComponent(key)}`);
+}
+
+async function isAuthLocked(c: Context<AppEnv>): Promise<boolean> {
+  const key = authClientKey(c);
+  const now = Date.now();
+  const localUntil = localAuthLockouts.get(key);
+  if (localUntil !== undefined) {
+    if (localUntil > now) return true;
+    localAuthLockouts.delete(key);
+  }
+  const edgeCache = typeof caches !== 'undefined' ? caches.default : undefined;
+  if (!edgeCache) return false;
+  try {
+    const matched = await edgeCache.match(lockoutCacheRequest(key));
+    if (!matched) return false;
+    const until = Number(await matched.text());
+    if (Number.isFinite(until) && until > now) {
+      localAuthLockouts.set(key, until);
+      return true;
+    }
+  } catch {
+    /* ignore cache lookup failures */
+  }
+  return false;
+}
+
+async function recordAuthLockout(c: Context<AppEnv>): Promise<void> {
+  const key = authClientKey(c);
+  const until = Date.now() + AUTH_LOCKOUT_TTL_SECONDS * 1000;
+  if (localAuthLockouts.size >= MAX_LOCAL_LOCKOUTS) {
+    const firstKey = localAuthLockouts.keys().next().value;
+    if (firstKey !== undefined) localAuthLockouts.delete(firstKey);
+  }
+  localAuthLockouts.set(key, until);
+  const edgeCache = typeof caches !== 'undefined' ? caches.default : undefined;
+  if (!edgeCache) return;
+  try {
+    const putPromise = edgeCache.put(
+      lockoutCacheRequest(key),
+      new Response(String(until), {
+        headers: { 'Cache-Control': `public, max-age=${AUTH_LOCKOUT_TTL_SECONDS}` },
+      }),
+    );
+    try {
+      c.executionCtx.waitUntil(putPromise);
+    } catch {
+      await putPromise;
+    }
+  } catch {
+    /* ignore cache write failures */
+  }
+}
+
+/** 测试辅助：清理当前 isolate 的认证锁定表。 */
+export function resetAuthLockoutsForTest() {
+  localAuthLockouts.clear();
+}
+
+function rateLimitResponse(c: Context<AppEnv>): Response {
+  c.header('Retry-After', String(AUTH_LOCKOUT_TTL_SECONDS));
+  return jsonError(c, 429, 'rate_limited', '尝试过于频繁，请一分钟后重试');
+}
+
+/** Login and invalid Bearer attempts share the same per-site, per-client budget. */
+export async function limitAuthAttempts(c: Context<AppEnv>): Promise<Response | undefined> {
+  const key = authClientKey(c);
+  const { success } = await c.env.AUTH_RATE_LIMITER.limit({ key });
   if (!success) {
-    c.header('Retry-After', '60');
-    return jsonError(c, 429, 'rate_limited', '尝试过于频繁，请一分钟后重试');
+    await recordAuthLockout(c);
+    return rateLimitResponse(c);
   }
 }
 
 export const authContext = createMiddleware<AppEnv>(async (c, next) => {
   c.set('authed', false);
+  c.set('authMethod', 'none');
 
   const token = bearerToken(c.req.header('Authorization'));
   if (token !== undefined) {
@@ -182,20 +275,28 @@ export const authContext = createMiddleware<AppEnv>(async (c, next) => {
       console.error({ event: 'auth-misconfigured', requestId: c.get('requestId') });
       return jsonError(c, 500, 'internal_error', 'Authentication is not configured');
     }
+    if (await isAuthLocked(c)) {
+      return rateLimitResponse(c);
+    }
     if (!(await timingSafeEqual(token, adminPassword))) {
       const limited = await limitAuthAttempts(c);
       if (limited) return limited;
       return jsonError(c, 401, 'unauthorized', 'Invalid bearer token');
     }
     c.set('authed', true);
+    c.set('authMethod', 'bearer');
     c.header('X-Nav-Authenticated', 'true');
     await next();
     return;
   }
 
-  const cookieToken = cookieValue(c.req.header('Cookie'), SESSION_COOKIE);
+  const cookieHeader = c.req.header('Cookie');
+  const cookieToken =
+    cookieValue(cookieHeader, HOST_SESSION_COOKIE) ??
+    cookieValue(cookieHeader, LEGACY_SESSION_COOKIE);
   if (cookieToken && (await verifySessionToken(c.env, cookieToken))) {
     c.set('authed', true);
+    c.set('authMethod', 'cookie');
   }
 
   c.header('X-Nav-Authenticated', String(c.get('authed')));

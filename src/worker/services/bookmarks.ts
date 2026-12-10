@@ -21,10 +21,16 @@ import {
 import { bookmarks } from '../schema';
 import { getDefaultVisibility } from '../settings';
 import { slugify } from '../slug';
-import { publicBookmarkCondition } from '../visibility';
+import { stripControlCharacters } from '../validation';
+import {
+  joinedBookmarkEffectiveVisibility,
+  joinedCategoryEffectiveVisibility,
+  publicBookmarkCondition,
+} from '../visibility';
 import { bookmarkTagStatements } from './bookmark-tags';
 import { assertCategoryExists } from './categories';
 import { ServiceError } from './errors';
+import { batchUpdateSortOrders } from './reorder';
 
 type BookmarkRow = {
   visibility: Visibility;
@@ -112,34 +118,22 @@ function viewCondition(view: BookmarkView): ReturnType<typeof sql> {
 const tagProjection = sql`COALESCE(json_group_array(CASE WHEN t.id IS NULL THEN NULL ELSE t.name END), '[]')`;
 
 /** 分类过滤：未分类走 IS NULL；直属用等值匹配，默认按两层树取子树，未知 slug 得空集。 */
-function categoryConditions(
-  category: string | undefined,
-  categoryOnly = false,
-): {
-  cte: ReturnType<typeof sql>;
-  condition: ReturnType<typeof sql>;
-} {
-  if (!category) return { cte: sql``, condition: sql`` };
+function categoryConditionSql(category: string | undefined, categoryOnly = false) {
+  if (!category) return sql``;
   if (category === UNCATEGORIZED_SLUG) {
-    return { cte: sql``, condition: sql`AND b.category_id IS NULL` };
+    return sql`AND b.category_id IS NULL`;
   }
   const targetSlug = slugify(category);
   if (categoryOnly) {
-    return {
-      cte: sql``,
-      condition: sql`AND b.category_id = (SELECT id FROM categories WHERE slug = ${targetSlug})`,
-    };
+    return sql`AND b.category_id = (SELECT id FROM categories WHERE slug = ${targetSlug})`;
   }
-  return {
-    cte: sql``,
-    condition: sql`AND b.category_id IN (
+  return sql`AND b.category_id IN (
       SELECT target.id FROM categories target WHERE target.slug = ${targetSlug}
       UNION ALL
       SELECT child.id FROM categories child
       INNER JOIN categories parent ON parent.id = child.parent_id
       WHERE parent.slug = ${targetSlug}
-    )`,
-  };
+    )`;
 }
 
 type BookmarkFilter = Pick<
@@ -147,18 +141,9 @@ type BookmarkFilter = Pick<
   'view' | 'category' | 'categoryOnly' | 'tag' | 'untagged'
 >;
 
-/** 列表与搜索共用的过滤片段：condition 以 AND 开头，可接在 WHERE 主表达式之后。 */
-function buildFilter(
-  filter: BookmarkFilter,
-  authed: boolean,
-): {
-  cte: ReturnType<typeof sql>;
-  condition: ReturnType<typeof sql>;
-} {
-  const { cte: categoryCte, condition: categoryCondition } = categoryConditions(
-    filter.category,
-    filter.categoryOnly,
-  );
+/** 列表与搜索共用的过滤片段：以 AND 开头，可接在 WHERE 主表达式之后。 */
+function buildFilter(filter: BookmarkFilter, authed: boolean) {
+  const categoryCondition = categoryConditionSql(filter.category, filter.categoryOnly);
   const tagCondition = filter.tag
     ? sql`AND EXISTS (
         SELECT 1 FROM bookmark_tags filter_bt
@@ -169,23 +154,19 @@ function buildFilter(
   const untaggedCondition = filter.untagged
     ? sql`AND NOT EXISTS (SELECT 1 FROM bookmark_tags empty_bt WHERE empty_bt.bookmark_id = b.id)`
     : sql``;
-  return {
-    cte: categoryCte,
-    condition: sql`${authed ? sql`` : sql`AND ${publicBookmarkCondition}`} AND ${viewCondition(filter.view ?? 'active')} ${tagCondition} ${untaggedCondition} ${categoryCondition}`,
-  };
+  return sql`${authed ? sql`` : sql`AND ${publicBookmarkCondition}`} AND ${viewCondition(filter.view ?? 'active')} ${tagCondition} ${untaggedCondition} ${categoryCondition}`;
 }
 
 /** 分页计数只扫描筛选所需的表，避免列表投影的标签连接与聚合。 */
 async function countByFilter(
   db: Db,
-  filter: { cte: ReturnType<typeof sql>; condition: ReturnType<typeof sql> },
+  condition: ReturnType<typeof sql>,
   from: ReturnType<typeof sql>,
 ): Promise<number> {
   const [row] = await db.all<{ total: number }>(sql`
-    ${filter.cte}
     SELECT COUNT(*) AS total
     ${from}
-    WHERE 1 = 1 ${filter.condition}
+    WHERE 1 = 1 ${condition}
   `);
   return row?.total ?? 0;
 }
@@ -198,7 +179,7 @@ const searchCountFrom = sql`
 
 const bookmarkColumns = sql`
     b.visibility,
-    CASE WHEN b.visibility = 'private' OR c.visibility = 'private' OR cp.visibility = 'private' THEN 'private' ELSE 'public' END AS effective_visibility,
+    ${joinedBookmarkEffectiveVisibility} AS effective_visibility,
     b.id, b.title, b.url, b.description, b.icon_url, b.sort_order,
     b.archived_at, b.deleted_at, b.created_at, b.updated_at,
     b.category_id, c.name AS category_name, c.slug AS category_slug,
@@ -233,7 +214,7 @@ async function queryRows(
 ): Promise<BookmarkRow[]> {
   const manualOrder = options.id === undefined && usesManualOrder(options);
   const limit = Math.min(Math.max(options.limit ?? 24, 1), 100);
-  const { cte, condition } = buildFilter(options, authed);
+  const condition = buildFilter(options, authed);
   let cursorCondition = sql``;
   if (manualOrder) {
     const cursor = decodeManualListCursor(options.cursor);
@@ -252,7 +233,6 @@ async function queryRows(
   const idCondition = options.id === undefined ? sql`` : sql`AND b.id = ${options.id}`;
   return db.all<BookmarkRow>(sql`
     WITH bookmark_page AS MATERIALIZED (
-      ${cte}
       SELECT b.id FROM bookmarks b
       WHERE 1 = 1 ${condition} ${cursorCondition} ${idCondition}
       ${orderBy}
@@ -277,11 +257,10 @@ export async function listBookmarks(
 
   // 分页模式（携带 offset）：并行执行列表与计数查询，减少一次 RTT，游标置空。
   if (options.offset !== undefined) {
-    const { cte, condition } = buildFilter(options, authed);
+    const condition = buildFilter(options, authed);
     const [rows, total] = await Promise.all([
       db.all<BookmarkRow>(sql`
         WITH bookmark_page AS MATERIALIZED (
-          ${cte}
           SELECT b.id FROM bookmarks b
           WHERE 1 = 1 ${condition}
           ${orderBy}
@@ -291,7 +270,7 @@ export async function listBookmarks(
         GROUP BY b.id
         ${orderBy}
       `),
-      countByFilter(db, { cte, condition }, listCountFrom),
+      countByFilter(db, condition, listCountFrom),
     ]);
     return { items: rows.map(toDto), nextCursor: null, total };
   }
@@ -314,7 +293,8 @@ export async function listBookmarks(
 const MAX_FTS_TOKENS = 10;
 
 function buildFtsQuery(raw: string): string {
-  return raw
+  // 剔除 NUL 与其余控制字符，避免 SQLite FTS5 C 字符串截断抛出 unterminated string 500。
+  return stripControlCharacters(raw)
     .split(/\s+/)
     .map((token) => token.trim())
     .filter((token) => /[\p{L}\p{N}]/u.test(token))
@@ -336,14 +316,13 @@ export async function searchBookmarks(
       : { items: [], nextCursor: null };
   }
   const limit = Math.min(Math.max(options.limit ?? 24, 1), 100);
-  const { cte, condition } = buildFilter(options, authed);
+  const condition = buildFilter(options, authed);
 
   // 分页模式（携带 offset）：并行执行搜索与计数查询，游标置空。
   if (options.offset !== undefined) {
     const [rows, total] = await Promise.all([
       db.all<SearchRow>(sql`
         WITH bookmark_page AS MATERIALIZED (
-          ${cte}
           SELECT b.id, bookmarks_fts.rank AS rank
           ${searchCountFrom}
           WHERE bookmarks_fts MATCH ${ftsQuery} ${condition}
@@ -354,11 +333,7 @@ export async function searchBookmarks(
         GROUP BY b.id
         ORDER BY page.rank ASC, b.id DESC
       `),
-      countByFilter(
-        db,
-        { cte, condition: sql`AND bookmarks_fts MATCH ${ftsQuery} ${condition}` },
-        searchCountFrom,
-      ),
+      countByFilter(db, sql`AND bookmarks_fts MATCH ${ftsQuery} ${condition}`, searchCountFrom),
     ]);
     return { items: rows.map(toDto), nextCursor: null, total };
   }
@@ -369,7 +344,6 @@ export async function searchBookmarks(
     : sql``;
   const rows = await db.all<SearchRow>(sql`
     WITH bookmark_page AS MATERIALIZED (
-      ${cte}
       SELECT b.id, bookmarks_fts.rank AS rank
       ${searchCountFrom}
       WHERE bookmarks_fts MATCH ${ftsQuery} ${condition} ${cursorCondition}
@@ -559,8 +533,7 @@ export async function copyBookmark(
     targetCategoryId !== null
       ? db
           .all<{ id: number; effectiveVisibility: Visibility }>(sql`
-            SELECT c.id,
-              CASE WHEN c.visibility = 'private' OR cp.visibility = 'private' THEN 'private' ELSE 'public' END AS effectiveVisibility
+            SELECT c.id, ${joinedCategoryEffectiveVisibility} AS effectiveVisibility
             FROM categories c
             LEFT JOIN categories cp ON cp.id = c.parent_id
             WHERE c.id = ${targetCategoryId}
@@ -647,9 +620,6 @@ export async function permanentlyDeleteBookmark(db: Db, id: number): Promise<voi
   if (row.length === 0) throw new ServiceError(404, 'not_found', 'Bookmark not found');
 }
 
-// 每条 CASE WHEN 批量排序语句绑定 30 * 3 = 90 个参数（低于 D1 100 参数硬上限）。
-const REORDER_CHUNK_SIZE = 30;
-
 export async function reorderBookmarks(db: Db, ids: number[]): Promise<void> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) throw new ServiceError(400, 'validation_error', '至少需要一个书签');
@@ -690,11 +660,17 @@ export async function reorderBookmarks(db: Db, ids: number[]): Promise<void> {
   }
 
   const categoryId = rows[0].categoryId ?? null;
+  const activeScope = and(
+    categoryId === null ? isNull(bookmarks.categoryId) : eq(bookmarks.categoryId, categoryId),
+    isNull(bookmarks.deletedAt),
+    isNull(bookmarks.archivedAt),
+  )!;
   const existingSorted = [...rows].sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id);
   const slots = existingSorted.map((row) => row.sortOrder);
   const strictlyIncreasing = slots.every((value, index) => index === 0 || value > slots[index - 1]);
 
   const updates: Array<{ id: number; sortOrder: number }> = [];
+  let shiftTrailing: { afterSortOrder: number; afterId: number; delta: number } | null = null;
   if (strictlyIncreasing) {
     const currentById = new Map(rows.map((row) => [row.id, row.sortOrder]));
     for (let index = 0; index < unique.length; index += 1) {
@@ -708,13 +684,7 @@ export async function reorderBookmarks(db: Db, ids: number[]): Promise<void> {
     const allActive = await db
       .select({ id: bookmarks.id, sortOrder: bookmarks.sortOrder })
       .from(bookmarks)
-      .where(
-        and(
-          categoryId === null ? isNull(bookmarks.categoryId) : eq(bookmarks.categoryId, categoryId),
-          isNull(bookmarks.deletedAt),
-          isNull(bookmarks.archivedAt),
-        ),
-      )
+      .where(activeScope)
       .orderBy(bookmarks.sortOrder, bookmarks.id);
 
     if (allActive.length <= 500) {
@@ -728,8 +698,21 @@ export async function reorderBookmarks(db: Db, ids: number[]): Promise<void> {
         }
       }
     } else {
+      const firstTarget = existingSorted[0];
+      const lastTarget = existingSorted[existingSorted.length - 1];
+      const hasPrecedingTie = allActive.some(
+        (item) => item.sortOrder === firstTarget.sortOrder && item.id < firstTarget.id,
+      );
+      const base = hasPrecedingTie ? firstTarget.sortOrder + 1 : firstTarget.sortOrder;
+      const neededEnd = base + unique.length - 1;
+      if (neededEnd >= lastTarget.sortOrder) {
+        shiftTrailing = {
+          afterSortOrder: lastTarget.sortOrder,
+          afterId: lastTarget.id,
+          delta: neededEnd - lastTarget.sortOrder + 1,
+        };
+      }
       const currentById = new Map(rows.map((row) => [row.id, row.sortOrder]));
-      const base = slots[0];
       for (let index = 0; index < unique.length; index += 1) {
         const id = unique[index];
         const nextOrder = base + index;
@@ -740,22 +723,19 @@ export async function reorderBookmarks(db: Db, ids: number[]): Promise<void> {
     }
   }
 
-  if (updates.length === 0) return;
-
-  const statements = [];
-  for (let start = 0; start < updates.length; start += REORDER_CHUNK_SIZE) {
-    const chunk = updates.slice(start, start + REORDER_CHUNK_SIZE);
-    const cases = chunk.map((item) => sql`WHEN ${item.id} THEN ${item.sortOrder}`);
-    const chunkIds = chunk.map((item) => item.id);
-    statements.push(
-      db
-        .update(bookmarks)
-        .set({
-          sortOrder: sql`CASE ${bookmarks.id} ${sql.join(cases, sql` `)} END`,
-          updatedAt: sql`CURRENT_TIMESTAMP`,
-        })
-        .where(inArray(bookmarks.id, chunkIds)),
-    );
+  if (shiftTrailing) {
+    await db
+      .update(bookmarks)
+      .set({
+        sortOrder: sql`${bookmarks.sortOrder} + ${shiftTrailing.delta}`,
+        updatedAt: sql`CURRENT_TIMESTAMP`,
+      })
+      .where(
+        and(
+          activeScope,
+          sql`(${bookmarks.sortOrder} > ${shiftTrailing.afterSortOrder} OR (${bookmarks.sortOrder} = ${shiftTrailing.afterSortOrder} AND ${bookmarks.id} > ${shiftTrailing.afterId}))`,
+        ),
+      );
   }
-  await db.batch(statements as [(typeof statements)[number], ...typeof statements]);
+  await batchUpdateSortOrders(db, bookmarks, bookmarks.id, updates, activeScope);
 }

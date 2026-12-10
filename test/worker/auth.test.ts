@@ -4,7 +4,12 @@ import { exports } from 'cloudflare:workers';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 
-import { authContext, requireAuth, timingSafeEqual } from '../../src/worker/auth';
+import {
+  authContext,
+  requireAuth,
+  resetAuthLockoutsForTest,
+  timingSafeEqual,
+} from '../../src/worker/auth';
 import authRoutes from '../../src/worker/routes/auth';
 
 const env = {
@@ -93,25 +98,85 @@ describe('auth api', () => {
     expect(limit).toHaveBeenCalledWith({ key: 'auth:example.com:192.0.2.10' });
   });
 
-  it('also limits invalid Bearer guesses while allowing valid administrator requests', async () => {
+  it('locks out Bearer guesses from the same IP after rate limit exhaustion while allowing unaffected IPs', async () => {
+    resetAuthLockoutsForTest();
     const limit = vi.fn(async () => ({ success: false }));
     const app = new Hono<AppEnv>();
     app.use('*', authContext);
     app.get('/read', requireAuth, (c) => c.json({ ok: true }));
     const bindings = { ...env, AUTH_RATE_LIMITER: { limit } };
     const wrong = await app.request(
-      '/read',
-      { headers: { Authorization: 'Bearer wrong' } },
+      'https://example.com/read',
+      { headers: { Authorization: 'Bearer wrong', 'CF-Connecting-IP': '192.0.2.50' } },
       bindings,
     );
     expect(wrong.status).toBe(429);
-    const valid = await app.request(
-      '/read',
-      { headers: { Authorization: 'Bearer dev-password' } },
+    const sameIpValid = await app.request(
+      'https://example.com/read',
+      { headers: { Authorization: 'Bearer dev-password', 'CF-Connecting-IP': '192.0.2.50' } },
       bindings,
     );
-    expect(valid.status).toBe(200);
+    expect(sameIpValid.status).toBe(429);
+    const otherIpValid = await app.request(
+      'https://example.com/read',
+      { headers: { Authorization: 'Bearer dev-password', 'CF-Connecting-IP': '198.51.100.7' } },
+      bindings,
+    );
+    expect(otherIpValid.status).toBe(200);
     expect(limit).toHaveBeenCalledTimes(1);
+    resetAuthLockoutsForTest();
+  });
+
+  it('uses __Host-nav_session on HTTPS, clears cookies with Clear-Site-Data on logout, and blocks cross-site CSRF writes', async () => {
+    const login = await exports.default.fetch('https://example.com/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'dev-password' }),
+    });
+    expect(login.status).toBe(200);
+    const setCookie = login.headers.get('Set-Cookie') ?? '';
+    expect(setCookie).toContain('__Host-nav_session=');
+    expect(setCookie).toContain('Secure');
+
+    const cookiePair = setCookie.split(';')[0];
+    const crossSite = await exports.default.fetch('https://example.com/api/v1/bookmarks', {
+      method: 'POST',
+      headers: {
+        Cookie: cookiePair,
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({ title: 'CSRF', url: 'https://csrf.example.com' }),
+    });
+    expect(crossSite.status).toBe(403);
+
+    const wrongOrigin = await exports.default.fetch('https://example.com/api/v1/bookmarks', {
+      method: 'POST',
+      headers: {
+        Cookie: cookiePair,
+        'Content-Type': 'application/json',
+        Origin: 'https://sub.example.com',
+      },
+      body: JSON.stringify({ title: 'CSRF', url: 'https://csrf.example.com' }),
+    });
+    expect(wrongOrigin.status).toBe(403);
+
+    const wrongContentType = await exports.default.fetch('https://example.com/api/v1/bookmarks', {
+      method: 'POST',
+      headers: {
+        Cookie: cookiePair,
+        'Content-Type': 'text/plain',
+      },
+      body: JSON.stringify({ title: 'Plain', url: 'https://plain.example.com' }),
+    });
+    expect(wrongContentType.status).toBe(415);
+
+    const logout = await exports.default.fetch('https://example.com/api/v1/auth/logout', {
+      method: 'POST',
+      headers: { Cookie: cookiePair, 'Sec-Fetch-Site': 'same-origin' },
+    });
+    expect(logout.status).toBe(200);
+    expect(logout.headers.get('Clear-Site-Data')).toBe('"cookies"');
   });
 
   it('supports the versioned v1 path', async () => {

@@ -7,9 +7,9 @@
 export type ErrorCode =
   | 'validation_error'
   | 'unauthorized'
+  | 'forbidden'
   | 'not_found'
   | 'conflict'
-  | 'bad_gateway'
   | 'too_large'
   | 'rate_limited'
   | 'internal_error';

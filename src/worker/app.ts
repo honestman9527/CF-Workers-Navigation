@@ -19,6 +19,7 @@ import authRoutes from './routes/auth';
 import bookmarksRoutes from './routes/bookmarks';
 import bootstrapRoutes from './routes/bootstrap';
 import categoriesRoutes from './routes/categories';
+import iconsRoutes from './routes/icons';
 import settingsRoutes from './routes/settings';
 import tagsRoutes from './routes/tags';
 import transferRoutes from './routes/transfer';
@@ -31,6 +32,7 @@ api.route('/auth', authRoutes);
 api.route('/bookmarks', bookmarksRoutes);
 api.route('/bootstrap', bootstrapRoutes);
 api.route('/categories', categoriesRoutes);
+api.route('/icons', iconsRoutes);
 api.route('/settings', settingsRoutes);
 api.route('/tags', tagsRoutes);
 api.route('/transfer', transferRoutes);
@@ -57,10 +59,29 @@ app.use('*', async (c, next) => {
 });
 
 app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
-  c.header('Cache-Control', 'private, no-store');
+  const path = new URL(c.req.url).pathname.replace(/\/$/, '');
+  if (!(c.req.method === 'GET' && path === `${API_V1_PREFIX}/icons/proxy`)) {
+    c.header('Cache-Control', 'private, no-store');
+  }
   await next();
 });
 app.use(`${API_V1_PREFIX}/*`, authContext);
+app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
+  const method = c.req.method.toUpperCase();
+  const isSafeMethod = method === 'GET' || method === 'HEAD' || method === 'OPTIONS';
+  if (!isSafeMethod && c.get('authMethod') !== 'bearer') {
+    c.header('Vary', 'Origin, Sec-Fetch-Site');
+    const secFetchSite = c.req.header('Sec-Fetch-Site')?.trim().toLowerCase();
+    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      return jsonError(c, 403, 'forbidden', 'Cross-site request blocked');
+    }
+    const origin = c.req.header('Origin')?.trim();
+    if (origin && origin !== new URL(c.req.url).origin) {
+      return jsonError(c, 403, 'forbidden', 'Cross-origin request blocked');
+    }
+  }
+  await next();
+});
 app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
   c.set('db', getDb(c.env));
   await next();
@@ -69,9 +90,15 @@ app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
   const path = new URL(c.req.url).pathname.replace(/\/$/, '');
   const publicRead =
     c.req.method === 'GET' &&
-    (['bootstrap', 'bookmarks', 'bookmarks/search', 'categories', 'tags', 'settings/public'].some(
-      (route) => path === `${API_V1_PREFIX}/${route}`,
-    ) ||
+    ([
+      'bootstrap',
+      'bookmarks',
+      'bookmarks/search',
+      'categories',
+      'icons/proxy',
+      'tags',
+      'settings/public',
+    ].some((route) => path === `${API_V1_PREFIX}/${route}`) ||
       /^\/api\/v1\/bookmarks\/\d+$/.test(path));
   if (publicRead) {
     if (
@@ -112,6 +139,10 @@ app.onError((error, c) => {
 
   if (matchErrorChain(error, 'UNIQUE constraint failed')) {
     return jsonError(c, 409, 'conflict', 'Unique constraint failed');
+  }
+
+  if (matchErrorChain(error, 'FOREIGN KEY constraint failed')) {
+    return jsonError(c, 409, 'conflict', 'Referenced resource no longer exists');
   }
 
   console.error({

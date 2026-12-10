@@ -4,7 +4,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { handleServiceError, parseJson } from '../http';
-import { getSettings, updateSettings } from '../settings';
+import { attachEngineIconProxies } from '../icon-proxy';
+import { getSettings, MAX_SEARCH_ENGINES, updateSettings, withBuiltinEngines } from '../settings';
 import { httpUrlSchema, isHttpUrl } from '../validation';
 
 const engineSchema = z.object({
@@ -26,7 +27,7 @@ const settingsUpdateSchema = z
       .refine((value) => value.includes('{domain}'), 'URL must contain {domain} placeholder')
       .optional(),
     faviconProxyEnabled: z.boolean().optional(),
-    searchEngines: z.array(engineSchema).min(1).max(20).optional(),
+    searchEngines: z.array(engineSchema).min(1).max(MAX_SEARCH_ENGINES).optional(),
     defaultEngineId: z.string().trim().min(1).max(32).optional(),
     backgroundImageUrl: z
       .string()
@@ -38,7 +39,6 @@ const settingsUpdateSchema = z
         if (!isHttpUrl(value)) {
           ctx.addIssue({
             code: 'custom',
-            path: ['backgroundImageUrl'],
             message: 'Background image URL must be a valid http(s) URL',
           });
         }
@@ -58,7 +58,18 @@ const settingsUpdateSchema = z
           message: 'Search engine ids must be unique',
         });
       }
-      if (value.defaultEngineId !== undefined && !ids.includes(value.defaultEngineId)) {
+      const merged = withBuiltinEngines(value.searchEngines);
+      if (merged.length > MAX_SEARCH_ENGINES) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['searchEngines'],
+          message: `Search engines cannot exceed ${MAX_SEARCH_ENGINES} including built-ins`,
+        });
+      }
+      if (
+        value.defaultEngineId !== undefined &&
+        !merged.some((engine) => engine.id === value.defaultEngineId)
+      ) {
         ctx.addIssue({
           code: 'custom',
           path: ['defaultEngineId'],
@@ -71,14 +82,22 @@ const settingsUpdateSchema = z
 const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.get('/public', async (c) => {
-  const { searchEngines, defaultEngineId, backgroundImageUrl, backgroundImageEnabled } =
-    await getSettings(c.get('db'));
-  return c.json({ searchEngines, defaultEngineId, backgroundImageUrl, backgroundImageEnabled });
+  const full = await getSettings(c.get('db'));
+  const searchEngines = await attachEngineIconProxies(c.env, full.searchEngines, full);
+  return c.json({
+    searchEngines,
+    defaultEngineId: full.defaultEngineId,
+    backgroundImageUrl: full.backgroundImageUrl,
+    backgroundImageEnabled: full.backgroundImageEnabled,
+  });
 });
 
 settingsRoutes.get('/', async (c) => {
   const config = await getSettings(c.get('db'));
-  return c.json(config);
+  return c.json({
+    ...config,
+    searchEngines: await attachEngineIconProxies(c.env, config.searchEngines, config),
+  });
 });
 
 settingsRoutes.put('/', async (c) => {
@@ -90,7 +109,10 @@ settingsRoutes.put('/', async (c) => {
   try {
     const input = settingsUpdateSchema.parse(body.body);
     const updated = await updateSettings(c.get('db'), input);
-    return c.json(updated);
+    return c.json({
+      ...updated,
+      searchEngines: await attachEngineIconProxies(c.env, updated.searchEngines, updated),
+    });
   } catch (error) {
     return handleServiceError(c, error);
   }

@@ -3,6 +3,7 @@ import type { TransferBookmark, TransferCategory, TransferData } from './types';
 import { UNCATEGORIZED_SLUG } from '../../shared/api/types';
 import { slugify } from '../slug';
 import { isHttpUrl } from '../validation';
+import { normalizeSqliteTimestamp, parseUtcTimestamp } from './time';
 
 const HTML_ENTITIES: Record<string, string> = {
   '&': '&amp;',
@@ -31,8 +32,14 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML_ENTITIES[char] ?? char);
 }
 
+function escapeHtmlDescription(value: string): string {
+  return escapeHtml(value).replace(/\r\n|\r|\n/g, '&#10;');
+}
+
 function unescapeHtml(value: string): string {
   return value
+    .replace(/&#(?:10|x0*a);/gi, '\n')
+    .replace(/&#(?:13|x0*d);/gi, '\r')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
@@ -47,8 +54,11 @@ function extractAttr(tag: string, name: keyof typeof ATTR_PATTERNS): string | nu
 }
 
 function parseIcon(icon: string | null, iconUri: string | null): string | null {
-  const value = (iconUri ?? icon)?.trim();
-  return value && value.length <= MAX_URL_LENGTH && isHttpUrl(value) ? value : null;
+  for (const candidate of [iconUri, icon]) {
+    const value = candidate?.trim();
+    if (value && value.length <= MAX_URL_LENGTH && isHttpUrl(value)) return value;
+  }
+  return null;
 }
 
 function parseAddedAt(addDate: string | null): string | null {
@@ -56,7 +66,8 @@ function parseAddedAt(addDate: string | null): string | null {
   const timestamp = Number(addDate);
   if (!Number.isFinite(timestamp) || timestamp <= 0) return null;
   const date = new Date(timestamp * 1000);
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  if (Number.isNaN(date.getTime())) return null;
+  return normalizeSqliteTimestamp(date.toISOString());
 }
 
 type FolderEntry = { name: string; slug: string };
@@ -76,18 +87,29 @@ export function parseHtml(input: string): TransferData {
   const categories: TransferCategory[] = [];
   const seenSlugs = new Set<string>();
   let lastBookmark: TransferBookmark | null = null;
+  let readingDescription = false;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
-    if (!line) continue;
-    if (/^<DL(?:\s|>)/i.test(line)) continue;
+    if (!line) {
+      if (readingDescription && lastBookmark && lastBookmark.description !== undefined) {
+        lastBookmark.description = `${lastBookmark.description}\n`.slice(0, MAX_DESCRIPTION_LENGTH);
+      }
+      continue;
+    }
+    if (/^<DL(?:\s|>)/i.test(line)) {
+      readingDescription = false;
+      continue;
+    }
     if (/^<\/DL>/i.test(line)) {
+      readingDescription = false;
       folderStack.pop();
       continue;
     }
 
     const folderMatch = line.match(/^<DT>\s*<H3[^>]*>([^<]*)<\/H3>/i);
     if (folderMatch) {
+      readingDescription = false;
       const name =
         unescapeHtml(folderMatch[1]).trim().slice(0, MAX_CATEGORY_NAME_LENGTH).trim() ||
         '未命名分类';
@@ -110,6 +132,7 @@ export function parseHtml(input: string): TransferData {
 
     const bookmarkMatch = line.match(/^<DT>\s*<A\s+([^>]*)>([^<]*)<\/A>/i);
     if (bookmarkMatch) {
+      readingDescription = false;
       const attrs = bookmarkMatch[1];
       const url = extractAttr(attrs, 'HREF')?.trim();
       if (!url || url.length > MAX_URL_LENGTH || !isHttpUrl(url)) {
@@ -123,7 +146,6 @@ export function parseHtml(input: string): TransferData {
         iconUrl: parseIcon(extractAttr(attrs, 'ICON'), extractAttr(attrs, 'ICON_URI')),
         addedAt: parseAddedAt(extractAttr(attrs, 'ADD_DATE')),
         categorySlug: nearestCategorySlug(folderStack),
-        tags: [],
       };
       bookmarks.push(bookmark);
       lastBookmark = bookmark;
@@ -135,12 +157,32 @@ export function parseHtml(input: string): TransferData {
       lastBookmark.description = unescapeHtml(descriptionMatch[1])
         .trim()
         .slice(0, MAX_DESCRIPTION_LENGTH);
+      readingDescription = true;
+      continue;
+    }
+
+    if (
+      readingDescription &&
+      lastBookmark &&
+      !/^<(?:!|meta\b|title\b|h1\b|dt\b|dl\b|\/dl\b|p\b)/i.test(line)
+    ) {
+      const next = `${lastBookmark.description ?? ''}\n${unescapeHtml(line)}`.trim();
+      lastBookmark.description = next.slice(0, MAX_DESCRIPTION_LENGTH);
+    } else {
+      readingDescription = false;
+    }
+  }
+
+  for (const bookmark of bookmarks) {
+    if (bookmark.description !== undefined && bookmark.description !== null) {
+      bookmark.description = bookmark.description.trim();
     }
   }
 
   if (bookmarks.length === 0) throw new Error('未找到任何有效书签');
   return {
     version: 1,
+    sourceFormat: 'html',
     exportedAt: new Date().toISOString(),
     categories: categories.length > 0 ? categories : undefined,
     bookmarks,
@@ -151,11 +193,12 @@ export function serializeHtmlBookmark(bookmark: TransferBookmark, indent: string
   const attrs: string[] = [`HREF="${escapeHtml(bookmark.url)}"`];
   if (bookmark.iconUrl) attrs.push(`ICON="${escapeHtml(bookmark.iconUrl)}"`);
   if (bookmark.addedAt) {
-    const timestamp = Math.floor(new Date(bookmark.addedAt).getTime() / 1000);
-    if (!Number.isNaN(timestamp)) attrs.push(`ADD_DATE="${timestamp}"`);
+    const ms = parseUtcTimestamp(bookmark.addedAt);
+    if (ms !== null) attrs.push(`ADD_DATE="${Math.floor(ms / 1000)}"`);
   }
   const lines = [`${indent}<DT><A ${attrs.join(' ')}>${escapeHtml(bookmark.title)}</A>`];
-  if (bookmark.description) lines.push(`${indent}<DD>${escapeHtml(bookmark.description)}`);
+  if (bookmark.description)
+    lines.push(`${indent}<DD>${escapeHtmlDescription(bookmark.description)}`);
   return lines.join('\n');
 }
 
