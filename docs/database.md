@@ -12,6 +12,7 @@ Drizzle 表结构定义位于 `src/worker/schema.ts`。当前 D1 结构由 `migr
 6. `0005_bookmark_sort_order.sql` 为 `bookmarks` 新增 `sort_order` 列（按 `category_id` 分组、以 `created_at ASC, id ASC` 为现有记录回填序号），并安装覆盖索引 `bookmarks_category_status_sort_idx`。
 7. `0006_common_category_and_scoped_url.sql` 将全局 URL 唯一索引替换为按分类与未分类分别去重的两个部分唯一索引；为 `categories` 新增 `system_key` 列与唯一索引、接管或创建默认置顶的内置「常用」一级分类（`system_key = 'common'`），将原活动置顶书签按有效私有权限保护复制入内置「常用」，并安装防止删除或降级的保护触发器；保留弃用列 `bookmarks.is_pinned` 以兼容滚动发布。
 8. `0007_perf_indexes.sql` 移除被复合前缀覆盖的冗余索引 `bookmarks_category_idx`，新增后台全量分页索引 `bookmarks_created_id_idx`、活跃分类可见性排序部分索引 `bookmarks_active_category_vis_sort_idx`、活跃公开列表索引 `bookmarks_active_vis_created_idx` 及分类可见性父子索引 `categories_visibility_parent_idx`。
+9. `0008_import_url_index.sql` 新增未删除书签跨分类匹配部分索引 `bookmarks_url_normalized_active_idx`（`(url_normalized) WHERE deleted_at IS NULL`），优化导入时按规范化 URL 批量匹配的索引扫描；同时在 `migrations/meta/` 同步维护最新 Drizzle 快照以保持 `drizzle-kit` 基线一致。
 
 `categories.parent_id` 建立最多两层的树形层级；每个书签最多属于一个分类。书签与标签通过 `bookmark_tags` 多对多关联。删除书签是软删除，永久删除会移除记录；活动、归档和回收站状态由 `archived_at`、`deleted_at` 表示。
 
@@ -35,7 +36,7 @@ Drizzle 表结构定义位于 `src/worker/schema.ts`。当前 D1 结构由 `migr
 - 已发布的迁移保持不变；升级按顺序应用尚未执行的 SQL，不通过重置数据库代替升级。
 - 生产迁移的检查、恢复点与清单记录顺序遵循[部署流程](deployment.md#手动部署)。
 - 发布期间迁移先于新代码上线，旧 Worker 必须能继续使用新 schema。字段改名、删除、类型变化等使用分阶段兼容迁移：先增加字段/结构并兼容两套读写，完成数据回填和新代码部署，确认旧版本退出后再移除旧结构。代码回滚也必须符合此兼容窗口。`0003` 不删除或改名字段，旧 Worker 的合法两层读写继续可用；迁移生效后旧 Worker 创建第三层也会被数据库拒绝，应紧接着发布新 Worker 以提供新的校验反馈和界面。回滚代码不会还原被提升的父链；恢复原层级需要迁移前的恢复点。
-- 本地使用 `pnpm db:migrate:local` 应用未执行迁移，D1 状态保存在 `.wrangler/state`；验证新库初始化与已有数据库升级路径，并运行覆盖变更的 Worker 集成测试。
+- 本地使用 `pnpm db:migrate:local` 应用未执行迁移（脚本按 Wrangler D1 绑定名 `DB` 执行），D1 状态保存在 `.wrangler/state`；验证新库初始化与已有数据库升级路径，并运行覆盖变更的 Worker 集成测试。
 - 远程迁移前的备份、目标确认与执行流程见[部署](deployment.md)。`pnpm run deploy` 不会自动应用数据库迁移。
 
 普通书签保存、标签合并与删除使用单个原子 batch；数据库写入失败会回滚该操作的本体、标签与关联变更，包含触发器维护的全文索引。批量导入仍按[传输规则](import-export.md#导入)允许部分写入。
@@ -50,7 +51,7 @@ Drizzle 表结构定义位于 `src/worker/schema.ts`。当前 D1 结构由 `migr
 
 列表应先限制有界页，再读取该页标签，避免对全部匹配记录先做关联分组。分页排序与索引同时审查，用代表性数据量的 `EXPLAIN QUERY PLAN` 判断扫描、临时排序和 FTS 路径，再在 D1 观察查询耗时与 `rows_read`；本地 SQLite 的查询计划不能代替线上延迟测量。
 
-备份导出单独投影显式权限和备份字段：分类读取保留排序与层级，但不连接书签计算计数；书签以 300 条游标页先限制记录，再聚合该页标签。HTML 文件夹只查询直属书签，避免在递归输出子分类时重复导出后代。读取策略与流协调集中在备份导出 module，交互列表的筛选和有效权限规则独立维护。
+备份导出单独投影显式权限和备份字段：分类读取保留排序与层级，但不连接书签计算计数；书签以 300 条游标页先限制记录，再聚合该页标签（JSON 格式）。HTML 导出通过单次分页全量扫描（每页 300 条）并在内存中按 `categoryId` 分桶输出，消除按分类逐个查询的 N+1 问题，确保 60+ 分类导出仍稳定落在 D1 Free 单次调用 50 次查询预算内。读取策略与流协调集中在备份导出 module，交互列表的筛选和有效权限规则独立维护。
 
 导入匹配按最多 90 个规范化 URL 分块读取必要字段；未删除记录与回收站记录分别查询，只处理输入涉及的状态。历史空规范化值使用兼容回退查询；匹配记录保留权限投影，不经过交互 DTO，也不逐条查询旧备份书签。120 条旧备份更新的代表性测试限制读取查询不超过 8 次，并排除计数和标签聚合；该预算不包含书签及标签写入，不代表生产耗时或任意删除历史数量下的读取成本。
 

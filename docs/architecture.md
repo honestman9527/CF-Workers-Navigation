@@ -4,7 +4,7 @@
 
 项目由 Cloudflare Worker、D1 和 React Web 组成，Web 构建产物输出到 `dist/web`。`wrangler.jsonc` 将该目录配置为静态资源，并启用单页应用回退；`/api`、`/api/*` 和 `/health` 先进入 Worker，其余静态资源由 Cloudflare 静态资源路由提供。Worker 不再手动回退或读取前端静态文件。
 
-`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点和 API 客户端位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖，以及前台和共享书签 Hook 依赖后台呈现；覆盖相对路径与项目别名。Web 按功能组织在 `src/web/features/`，前台位于 `features/navigation/`，后台位于 `features/admin/`。书签编辑状态与提交规则提取到 `useBookmarkEditor`，前后台共用逻辑、独立呈现；组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
+`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点和 API 客户端位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖、前台依赖 `features/admin`，以及共享书签 Hook（`features/bookmarks/use*.ts`）依赖 `components/ui` 或后台呈现；覆盖相对路径与项目别名。Web 统一使用 `@/*` 路径别名与 `ES2023` 编译目标，按功能组织在 `src/web/features/`（前台 `features/navigation/`、后台 `features/admin/`），前后台共享 `src/web/components/ui` 精简基础组件、`DialogPanel`、`ConfirmDialog`、`BookmarkForm`、`BookmarkCopyPicker`、`ThemePaletteControls` 及根布局全局 `Toaster`；书签编辑状态与提交规则提取到 `useBookmarkEditor`，组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
 
 Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflare Worker、浏览器和共享代码的运行时类型。测试统一放在 `test/`，分为 `unit/` 和 `worker/`。
 
@@ -16,7 +16,15 @@ Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflar
 
 Wrangler 配置中的绑定声明生成到 `src/worker/bindings.d.ts`；密钥声明单独维护在 `src/worker/env.d.ts`（可选的 `SESSION_SECRET` 补充在 `src/worker/types.ts`）。生成与一致性检查命令见[使用与本地开发](usage.md#常用命令)。
 
-Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设置 `base-uri 'none'`，按最终 HTML 计算内联主题初始化脚本的 SHA-256；自定义图标和背景图片允许 HTTP、HTTPS 与 data 图片，动态样式保留内联支持。静态页面禁止嵌入框架，并设置 `nosniff`、`no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups` 与 `Cross-Origin-Resource-Policy: same-origin`；API 响应头契约见 [API 与权限](api.md#基础规则)。带内容哈希的 `/assets/*` 使用一年 immutable 浏览器缓存，HTML 继续按平台默认规则重新验证。
+Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设置 `base-uri 'none'`，按最终 HTML 计算内联主题初始化脚本的 SHA-256；自定义图标和背景图片允许 `'self' https: http:`（不再放行 `data:` 图片），动态样式保留内联支持。静态页面禁止嵌入框架，并设置 `nosniff`、`no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups` 与 `Cross-Origin-Resource-Policy: same-origin`；API 响应头契约见 [API 与权限](api.md#基础规则)。带内容哈希的 `/assets/*` 使用一年 `immutable` 浏览器缓存，静态图标（`/favicon.ico`、`/hm-*.svg`、`/icons/*`）使用 7 天 + 30 天 `stale-while-revalidate` 缓存，HTML 继续按平台默认规则重新验证。
+
+## 图标代理与多级缓存
+
+站点与搜索引擎图标通过同源签名接口 `GET /api/v1/icons/proxy` 提供多级缓存，避免每次首屏直连第三方 favicon 服务或绕过私有权限：
+
+- **三级缓存链路**：前端内存有界失败缓存（上限 500 条、10 分钟 TTL，防止失败图标在切页时反复请求）→ 浏览器 `Cache-Control`（公开图标 7 天 `max-age` + 30 天 `stale-while-revalidate`，私有图标 `private, max-age=604800`）→ Cloudflare 边缘 `caches.default`（仅缓存 `scope=public`，命中时不查 D1；`scope=private` 校验管理员身份且绝不写入共享边缘缓存）。
+- **无状态 HMAC 签名与自动失效**：`iconProxyUrl` 由服务端在生成书签、公开设置与完整设置 DTO 时使用 HMAC-SHA256 对 `(scope, d/u, pv)` 签名签发，无需查库鉴权；其中 `pv` 为当前 `faviconProxyUrl` 模板摘要，管理员修改图标代理模板后 URL 自动变更、旧缓存自然失效。内网/环回等非公开主机直接返回 `iconProxyUrl: null` 跳过无效代理请求。
+- **双模式上游抓取与安全隔离**：带 `u` 的自定义图标优先直连目标地址、失败回退至域名代理模板；域名模式优先请求已配置代理模板、失败回退至 `https://<host>/favicon.ico`。抓取全程执行 IPv4/IPv6 SSRF 校验、512 KiB 体积上限与内容类型白名单校验；SVG 响应附加 `Content-Security-Policy: sandbox`；上游不可用时返回 1 小时负缓存 `404`。首屏首个可见书签分组的图标优先使用 `loading="eager"`（前若干张设置 `fetchPriority="high"`）加速呈现。
 
 分类最多两层，跨端限制定义在 `src/shared/category-rules.ts`；创建与移动先做服务校验，数据库触发器兜底防止并发写入产生第三层。导入先校验原始及合并树的引用和循环，再将新深层分类提升为原一级的二级并保留原私有保护。表结构、索引、触发器与迁移维护规则见[数据库与迁移](database.md)。
 
@@ -40,7 +48,7 @@ Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设�
 
 首页默认打开受保护的内置「常用」一级分类（`systemKey === 'common'`），以 `CategoryGroups` 平铺直属与二级分组并支持拖拽排序；若访客无可见分类则优雅降级为未分类列表。冷启动访问 `/` 时，前端入口提前发起聚合接口 `GET /api/v1/bootstrap` 预取（每组最多预取 100 项，默认预取前 6 个分组及当前选中子分类），`useAuth` 消费本次响应一次性回填认证态、`PublicSettings`、分类、标签、首屏落点 `initialFeeds` 及已登录时的默认权限缓存，`NavigationPage` 同步注入 `feedCache` 并取消多余首屏请求（若单组超过 100 项则自动从游标续拉剩余页）；身份切换、站内变更或页面跳转/超时后会清空首页快照，避免跨会话或陈旧状态残留。首页仅挂载当前一级的直属与全部二级分组，各组选中所属一级后立即并发全量拉取，其他一级不读取书签；其中第 3 个及以后的分组保留纯 CSS `content-visibility: auto`（`.deferred-group`）优化长列表渲染。未分类与站内搜索同样自动沿游标全量拉取。分类、是否仅直属、标签、无标签、关键词及版本共同确定缓存键。页面级 Feed 协调器保存最近 24 个已访问范围，供分组卸载后恢复，按使用顺序淘汰；切换取消旧请求并阻止迟到响应写入。新增、编辑与复制通过版本失效清除内容缓存并刷新索引。缓存属于当前身份和页面挂载，不持久化。页面级 Feed 协调器对仍在途的旧读取临时保留已提交补丁，读取结束或取消后销毁；之后的新读取直接采用服务端结果，不保留永久覆盖表。
 
-在首屏与弹窗加载方面，`FrontBookmarkEditor`、`BookmarkForm`、命令面板与分类抽屉均采用按需懒加载：编辑器模块在已登录空闲期（`requestIdleCallback`）及触发按钮悬停/聚焦时静默预加载；`vite.web.config.ts` 通过 `manualChunks` 将 React、Router、Base UI 与图标库拆分为稳定缓存块。
+在首屏与弹窗加载方面，前后台共用的 `BookmarkForm`、命令面板与分类抽屉均采用按需懒加载：编辑器模块在已登录空闲期（`requestIdleCallback`）及触发按钮悬停/聚焦时静默预加载；`vite.web.config.ts` 通过 `manualChunks` 将 Base UI（`vendor-base-ui`）、React（`vendor-react`）、Router（`vendor-router`）与图标库（`vendor-icons`）拆分为独立稳定的缓存块。
 
 前后台通过 `useBookmarkMutations` 共用书签保存、复制到分类和状态变更命令，以及重复提交保护、成败传播和关联索引刷新规则。调用者收到已提交的书签变更后，分别执行前台游标缓存更新或后台页码刷新，无需传入任意写入函数或选择是否刷新关联索引。索引刷新以同步失效通知发出，不等待读取完成；保存成功表示写入已提交，后续索引失败由对应资源显示错误和重试。同一书签（或新增提交）仍有请求时，后续写入明确报错，避免把不同操作静默当作重复提交；不同书签可并行写入。保存失败传播给编辑器以保留草稿，其余失败由各自呈现反馈。页面卸载后停止旧内容与索引刷新；完成反馈继续交由呈现处理，前台忽略旧页面提示，后台共享提示可跨管理页面保留。确认对话框和成功文案属于后台呈现，共享写入 module 不依赖 Toast 或任何外观。
 
