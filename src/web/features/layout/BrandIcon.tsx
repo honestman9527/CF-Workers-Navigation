@@ -1,5 +1,5 @@
+import { useTheme } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { useTheme } from '@nav/hooks/useTheme';
 
 export function BrandIcon({ className }: { className?: string }) {
   const { resolvedTheme } = useTheme();

@@ -5,13 +5,13 @@ import { Provider, createStore } from 'jotai';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { updateSettingsCacheAtom } from '@nav/features/settings/store';
-import { useSettings } from '@nav/hooks/useSettings';
+import { api } from '@/api/client';
+import { updateSettingsCacheAtom } from '@/features/settings/store';
+import { useSettings } from '@/hooks/useSettings';
 
 import { buttonWithText, click, mount } from '../../render';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getPublicSettings: vi.fn() },
   ApiError: class extends Error {},
 }));

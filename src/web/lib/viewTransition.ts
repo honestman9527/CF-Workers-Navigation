@@ -5,6 +5,8 @@ export type ViewTransitionOptions = {
   kind?: 'ripple' | 'fade';
 };
 
+let transitionSeq = 0;
+
 /**
  * 以原生 View Transitions API 包裹状态切换；不支持或开启减少动态偏好时直接同步更新。
  * 若传入 `kind: 'ripple'` 与触发元素，则从触发中心展开圆形光圈过渡。
@@ -22,6 +24,7 @@ export function runViewTransition(update: () => void, options?: ViewTransitionOp
   const root = document.documentElement;
   const kind = options?.kind ?? 'fade';
   const origin = options?.origin;
+  const seq = ++transitionSeq;
 
   if (kind === 'ripple' && origin) {
     const rect = origin.getBoundingClientRect();
@@ -40,6 +43,7 @@ export function runViewTransition(update: () => void, options?: ViewTransitionOp
   }
 
   const cleanup = () => {
+    if (seq !== transitionSeq) return;
     delete root.dataset.vtKind;
     root.style.removeProperty('--vt-x');
     root.style.removeProperty('--vt-y');

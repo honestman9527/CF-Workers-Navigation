@@ -2,8 +2,8 @@ import type { Category } from '@shared/api/types';
 
 import { expect, it } from 'vitest';
 
-import { buildCategoryTree } from '@nav/features/categories/tree';
-import { categoryPath, findDefaultRoot } from '@nav/features/navigation/categoryBrowse';
+import { buildCategoryTree } from '@/features/categories/tree';
+import { categoryPath, findDefaultRoot } from '@/features/navigation/categoryBrowse';
 
 it('按可见树解析当前分类路径，未知分类返回空，不受同名分类影响', () => {
   const roots = buildCategoryTree([

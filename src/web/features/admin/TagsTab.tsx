@@ -3,18 +3,18 @@ import type { Tag } from '@shared/api/types';
 import { Check, GitMerge, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
+import { api } from '@/api/client';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DialogPanel } from '@/components/DialogPanel';
 import { Button } from '@/components/ui/button';
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { useApiData } from '@/hooks/useApiData';
 import { isComposingKey } from '@/lib/keyboard';
-import { api } from '@nav/api/client';
-import { ConfirmDialog } from '@nav/components/ConfirmDialog';
-import { DialogPanel } from '@nav/components/DialogPanel';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { useApiData } from '@nav/hooks/useApiData';
 
 import { AdminErrorAlert } from './AdminErrorAlert';
 import { useAdminRun } from './shared';
@@ -92,8 +92,14 @@ export function TagsTab() {
   }
 
   async function remove(target: Tag) {
-    setConfirmDelete(null);
-    await run(() => api.deleteTag(target.id), { message: '标签已删除', refresh });
+    if (busy) return;
+    await run(
+      async () => {
+        await api.deleteTag(target.id);
+        setConfirmDelete(null);
+      },
+      { message: '标签已删除', refresh },
+    );
   }
 
   const filtered = useMemo(() => {
@@ -329,13 +335,9 @@ export function TagsTab() {
         onClose={() => setMergeFor(null)}
         dismissible={!busy}
         size="md"
-        labelledBy="merge-tag-title"
         title="合并标签"
       >
-        <h2 id="merge-tag-title" className="font-display text-xl font-semibold">
-          合并标签
-        </h2>
-        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+        <p className="text-sm leading-6 text-muted-foreground">
           把「<span className="font-medium text-primary">#{mergeFor?.name}</span>
           」合并到目标标签，其关联的 {mergeFor?.bookmarkCount ?? 0}{' '}
           个书签将改指目标。此操作不可撤销。

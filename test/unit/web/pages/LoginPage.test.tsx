@@ -2,12 +2,12 @@
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { ApiError } from '@nav/api/client';
-import { LoginPage } from '@nav/pages/LoginPage';
+import { ApiError } from '@/api/client';
+import { LoginPage } from '@/pages/LoginPage';
 
 import { buttonWithText, click, fill, mount } from '../render';
 
-vi.mock('@nav/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
+vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
 
 let app: Awaited<ReturnType<typeof mount>>;
 

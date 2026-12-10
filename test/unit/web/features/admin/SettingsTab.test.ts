@@ -13,8 +13,8 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { SettingsTab } from '@nav/features/admin/SettingsTab';
+import { api } from '@/api/client';
+import { SettingsTab } from '@/features/admin/SettingsTab';
 import {
   bgBlurAtom,
   customPaletteColorAtom,
@@ -22,16 +22,16 @@ import {
   settingsStateAtom,
   themeAtom,
   viewDensityAtom,
-} from '@nav/features/settings/store';
+} from '@/features/settings/store';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getSettings: vi.fn(), updateSettings: vi.fn() },
   ApiError: class extends Error {},
 }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({
   useAuthContext: () => ({ logout: vi.fn() }),
 }));
-vi.mock('@nav/components/Toast', () => ({ pushToast: vi.fn() }));
+vi.mock('@/components/ui/toast', () => ({ pushToast: vi.fn() }));
 const saved: Settings = {
   defaultCategoryVisibility: 'public',
   defaultBookmarkVisibility: 'public',
@@ -48,7 +48,7 @@ let root: Root;
 let container: HTMLDivElement;
 let store: ReturnType<typeof createStore>;
 async function click(label: string) {
-  const button = [...container.querySelectorAll('button')].find(
+  const button = [...container.querySelectorAll<HTMLElement>('button, [role="radio"]')].find(
     (item) => item.textContent === label,
   );
   expect(button, label).toBeTruthy();

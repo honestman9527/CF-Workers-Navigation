@@ -1,124 +1,275 @@
+import type { RefObject } from 'react';
+
 import type { Bookmark, Category } from '@shared/api/types';
 
-import { CopyPlus, Star } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { ChevronRight, CopyPlus, LockKeyhole, Search, Star } from 'lucide-react';
+import { useId, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverTitle,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { Separator } from '@/components/ui/separator';
+import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { categoryOptions, optionLabel, type SelectOption } from '@/features/selection/options';
+import { useCategorySelect } from '@/features/selection/useCategorySelect';
+import { isComposingKey } from '@/lib/keyboard';
+import { cn } from '@/lib/utils';
 import { UNCATEGORIZED_SLUG } from '@shared/api/types';
 import { COMMON_CATEGORY_SYSTEM_KEY } from '@shared/category-rules';
 
-import { CategoryTree } from './CategoryTree';
-
-/** 后台表格行专用的「复制到分类」浮层。 */
+/** 前后台共用的「复制到分类」树形搜索浮层，支持独立按钮或受控外部锚点。 */
 export function BookmarkCopyPicker({
   bookmark,
   categories,
   disabled = false,
   onCopy,
+  open: controlledOpen,
+  onOpenChange,
+  anchorRef,
 }: {
   bookmark: Bookmark;
   categories: Category[];
   disabled?: boolean;
-  onCopy: (categoryId: number | null) => void;
+  onCopy: (categoryId: number | null) => Promise<boolean> | void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  anchorRef?: RefObject<HTMLElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : localOpen;
+
+  function handleOpenChange(next: boolean) {
+    if (next && disabled) return;
+    if (!isControlled) setLocalOpen(next);
+    onOpenChange?.(next);
+  }
+
+  return (
+    <Popover open={isOpen} onOpenChange={handleOpenChange}>
+      {!anchorRef ? (
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              disabled={disabled}
+              aria-label={`复制到分类：${bookmark.title}`}
+              title="复制到分类"
+            />
+          }
+        >
+          <CopyPlus aria-hidden="true" className="size-3.5" />
+        </PopoverTrigger>
+      ) : null}
+      <BookmarkCopyPickerPopup
+        bookmark={bookmark}
+        categories={categories}
+        disabled={disabled}
+        anchorRef={anchorRef}
+        onCopy={onCopy}
+        onClose={() => handleOpenChange(false)}
+      />
+    </Popover>
+  );
+}
+
+function BookmarkCopyPickerPopup({
+  bookmark,
+  categories,
+  disabled,
+  anchorRef,
+  onCopy,
+  onClose,
+}: {
+  bookmark: Bookmark;
+  categories: Category[];
+  disabled: boolean;
+  anchorRef?: RefObject<HTMLElement | null>;
+  onCopy: (categoryId: number | null) => Promise<boolean> | void;
+  onClose: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const privacyNoteId = useId();
+
   const commonCategory = useMemo(
     () => categories.find((item) => item.systemKey === COMMON_CATEGORY_SYSTEM_KEY),
     [categories],
   );
   const currentSlug = useMemo(() => {
     if (bookmark.categoryId === null) return UNCATEGORIZED_SLUG;
-    return categories.find((item) => item.id === bookmark.categoryId)?.slug;
+    return categories.find((item) => item.id === bookmark.categoryId)?.slug ?? '';
   }, [bookmark.categoryId, categories]);
+
+  const options = useMemo<SelectOption[]>(() => {
+    const base = categoryOptions(categories).map((option) => ({
+      ...option,
+      disabled: option.value === currentSlug,
+      hint: option.value === currentSlug ? '当前' : option.hint,
+    }));
+    return [
+      ...base,
+      {
+        value: UNCATEGORIZED_SLUG,
+        label: '未分类',
+        path: '未分类',
+        disabled: bookmark.categoryId === null,
+        hint: bookmark.categoryId === null ? '当前' : undefined,
+      },
+    ];
+  }, [categories, currentSlug, bookmark.categoryId]);
+
+  const tree = useCategorySelect({
+    options,
+    value: currentSlug,
+    label: `复制到分类：${bookmark.title}`,
+    placeholder: '搜索目标分类',
+    disabled,
+    onChange: (slug) => {
+      const targetId =
+        slug === UNCATEGORIZED_SLUG ? null : categories.find((item) => item.slug === slug)?.id;
+      if (targetId === undefined || targetId === bookmark.categoryId) return;
+      onClose();
+      void onCopy(targetId);
+    },
+  });
+
   const inheritedPrivate =
     bookmark.effectiveVisibility === 'private' && bookmark.visibility === 'public';
 
-  function selectTarget(categoryId: number | null) {
-    if (disabled || categoryId === bookmark.categoryId) return;
-    setOpen(false);
-    onCopy(categoryId);
-  }
-
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next && disabled) return;
-        setOpen(next);
-      }}
+    <PopoverContent
+      anchor={anchorRef}
+      align="end"
+      sideOffset={6}
+      initialFocus={inputRef}
+      finalFocus={anchorRef}
+      aria-label={`复制「${bookmark.title}」到分类`}
+      className="flex max-h-(--available-height) w-[min(19rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-2"
     >
-      <PopoverTrigger
-        render={
+      {commonCategory && bookmark.categoryId !== commonCategory.id ? (
+        <div className="mb-2 border-b border-border/70 pb-2">
           <Button
+            type="button"
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             disabled={disabled}
-            aria-label={`复制到分类：${bookmark.title}`}
-            title="复制到分类"
-          />
-        }
-      >
-        <CopyPlus aria-hidden="true" className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="scrollbar-safe max-h-(--available-height) w-64 max-w-[calc(100vw-2rem)] origin-(--transform-origin) overflow-y-auto"
-      >
-        <PopoverTitle>复制到分类</PopoverTitle>
-        <PopoverDescription>将「{bookmark.title}」的副本添加到另一个分类。</PopoverDescription>
-        {inheritedPrivate ? (
-          <p
-            id={privacyNoteId}
-            className="mt-1 rounded-lg border border-primary/20 bg-primary/8 px-2 py-1 text-xs text-primary"
-          >
-            当前书签继承了私有权限，复制到公开分类将自动保持私有。
-          </p>
-        ) : null}
-        {commonCategory && bookmark.categoryId !== commonCategory.id ? (
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-1 w-full justify-start text-primary"
-              disabled={disabled}
-              onClick={() => selectTarget(commonCategory.id)}
-            >
-              <Star aria-hidden="true" className="size-3.5" />
-              复制到「{commonCategory.name}」
-            </Button>
-            <Separator />
-          </>
-        ) : null}
-        <div
-          role="group"
-          aria-label="选择目标分类"
-          aria-describedby={inheritedPrivate ? privacyNoteId : undefined}
-          className="scrollbar-safe max-h-72 overflow-y-auto"
-        >
-          <CategoryTree
-            categories={categories}
-            disabledSlug={currentSlug}
-            includeUncategorized
-            showLevel
-            onSelect={(slug) => {
-              const targetId =
-                slug === UNCATEGORIZED_SLUG
-                  ? null
-                  : categories.find((item) => item.slug === slug)?.id;
-              if (targetId !== undefined) selectTarget(targetId);
+            onClick={() => {
+              onClose();
+              void onCopy(commonCategory.id);
             }}
-          />
+            className="min-h-10 w-full justify-start gap-2 rounded-xl px-2.5 text-sm font-medium text-primary hover:bg-accent hover:text-primary"
+          >
+            <Star aria-hidden="true" className="size-4 shrink-0" />
+            <span className="truncate">复制到「{commonCategory.name}」</span>
+          </Button>
         </div>
-      </PopoverContent>
-    </Popover>
+      ) : null}
+
+      <div className="relative mb-2">
+        <Search
+          aria-hidden="true"
+          className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"
+        />
+        <Input
+          ref={inputRef}
+          value={tree.query}
+          onChange={(event) => tree.setQuery(event.target.value)}
+          aria-label="搜索目标分类"
+          placeholder="搜索目标分类"
+          className="h-10 pl-9 text-sm"
+          onKeyDown={(event) => {
+            if (
+              !isComposingKey(event.nativeEvent) &&
+              (event.key === 'ArrowDown' || event.key === 'ArrowUp')
+            ) {
+              event.preventDefault();
+              tree.focus(
+                event.key === 'ArrowDown' ? tree.rows[0] : tree.rows[tree.rows.length - 1],
+              );
+            }
+          }}
+        />
+      </div>
+
+      {inheritedPrivate ? (
+        <p
+          id={privacyNoteId}
+          className="mb-2 rounded-xl border border-primary/20 bg-accent/60 px-2.5 py-1.5 text-xs text-primary"
+        >
+          当前书签继承了私有权限，复制到公开分类时将自动保持私有。
+        </p>
+      ) : null}
+
+      {!tree.rows.length ? (
+        <p role="status" className="p-4 text-center text-sm text-muted-foreground">
+          没有匹配的分类
+        </p>
+      ) : null}
+
+      <div
+        role="tree"
+        aria-label="选择目标分类"
+        aria-describedby={inheritedPrivate ? privacyNoteId : undefined}
+        className="scrollbar-safe max-h-64 min-h-0 overflow-y-auto overscroll-contain"
+      >
+        {tree.rows.map((option) => (
+          <div
+            key={option.value}
+            className="flex min-h-10 items-center gap-1 rounded-xl text-sm"
+            style={{ paddingLeft: 4 + Math.min(option.depth ?? 0, 1) * 16 }}
+          >
+            {tree.hasChildren(option) ? (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`${tree.isExpanded(option) ? '收起' : '展开'} ${option.label}`}
+                disabled={tree.searching}
+                onClick={() => tree.toggle(option)}
+                className="grid min-h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-secondary disabled:cursor-default"
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  className={cn(
+                    'size-4 transition-transform',
+                    tree.isExpanded(option) && 'rotate-90',
+                  )}
+                />
+              </button>
+            ) : (
+              <span aria-hidden="true" className="w-9 shrink-0" />
+            )}
+            <div
+              {...tree.itemProps(option)}
+              title={optionLabel(option)}
+              className={cn(
+                'flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-xl py-1 pr-2.5 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset',
+                option.disabled
+                  ? 'cursor-not-allowed text-muted-foreground/60'
+                  : 'cursor-pointer hover:bg-accent focus:bg-accent',
+              )}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate">{option.label}</span>
+                  {option.private ? (
+                    <LockKeyhole
+                      aria-label="仅登录可见"
+                      className="size-3.5 shrink-0 text-muted-foreground"
+                    />
+                  ) : null}
+                </span>
+                {option.depth ? (
+                  <span className="block truncate text-xs text-muted-foreground">
+                    {option.path}
+                  </span>
+                ) : null}
+              </span>
+              {option.hint ? (
+                <span className="shrink-0 text-xs text-muted-foreground">{option.hint}</span>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+    </PopoverContent>
   );
 }

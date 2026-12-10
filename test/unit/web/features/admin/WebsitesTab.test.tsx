@@ -4,9 +4,9 @@ import type { Bookmark, BookmarkInput } from '@shared/api/types';
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { pushToast } from '@nav/components/Toast';
-import { WebsitesTab } from '@nav/features/admin/WebsitesTab';
+import { api } from '@/api/client';
+import { pushToast } from '@/components/ui/toast';
+import { WebsitesTab } from '@/features/admin/WebsitesTab';
 
 import { buttonWithText, click, mount } from '../../render';
 
@@ -18,10 +18,9 @@ const mocks = vi.hoisted(() => ({
   items: [] as Bookmark[],
   error: '连接失败' as string | null,
 }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
-vi.mock('@nav/components/Toast', () => ({ pushToast: vi.fn() }));
-vi.mock('@/components/ui/toast', () => ({ Toaster: () => null }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
+vi.mock('@/components/ui/toast', () => ({ pushToast: vi.fn(), Toaster: () => null }));
+vi.mock('@/api/client', () => ({
   api: {
     getTags: vi.fn(),
     getCategories: vi.fn(),
@@ -32,14 +31,14 @@ vi.mock('@nav/api/client', () => ({
   },
   ApiError: class extends Error {},
 }));
-vi.mock('@nav/features/bookmarks/BookmarkForm', () => ({
+vi.mock('@/features/bookmarks/BookmarkForm', () => ({
   BookmarkForm: ({ onSubmit }: { onSubmit: (input: BookmarkInput) => Promise<void> }) => (
     <button onClick={() => void onSubmit({ title: '新增网站', url: 'https://new.example.com' })}>
       提交测试草稿
     </button>
   ),
 }));
-vi.mock('@nav/features/bookmarks/usePagedBookmarks', () => ({
+vi.mock('@/features/bookmarks/usePagedBookmarks', () => ({
   PAGE_SIZES: [10, 20, 50, 100],
   usePagedBookmarks: (options: unknown) => {
     mocks.query(options);

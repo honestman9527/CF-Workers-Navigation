@@ -6,20 +6,20 @@ import type { Bookmark, BookmarkInput } from '@shared/api/types';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { BookmarkForm } from '@nav/features/bookmarks/BookmarkForm';
+import { api } from '@/api/client';
+import { BookmarkForm } from '@/features/bookmarks/BookmarkForm';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
-vi.mock('@nav/components/DialogPanel', () => ({
+vi.mock('@/components/DialogPanel', () => ({
   DialogPanel: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock('@nav/features/categories/CategoryPicker', () => ({ CategoryPicker: () => null }));
-vi.mock('@nav/features/visibility/VisibilityField', () => ({
+vi.mock('@/features/categories/CategoryPicker', () => ({ CategoryPicker: () => null }));
+vi.mock('@/features/visibility/VisibilityField', () => ({
   VisibilityField: () => null,
   useVisibilityDefaults: () => ({ data: { defaultBookmarkVisibility: 'private' }, error: null }),
 }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getFavicon: vi.fn(), getMetadata: vi.fn() },
   ApiError: class extends Error {},
 }));
@@ -118,4 +118,91 @@ it('部分网页信息展示补充提示，保留手写标题', async () => {
   await click(buttonWithText(app.container, '自动填写'));
   expect(app.container.textContent).toContain('部分信息未获取到，可手动补充');
   expect(app.container.querySelector<HTMLInputElement>('#bookmark-title')?.value).toBe('手写标题');
+});
+
+it('网址变化取消元数据请求，迟到响应不覆盖新网址的编辑内容', async () => {
+  let resolve!: (value: Awaited<ReturnType<typeof api.getMetadata>>) => void;
+  vi.mocked(api.getMetadata).mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  await setup();
+  await click(app.container.querySelector<HTMLButtonElement>('[aria-label="自动填写"]')!);
+  const signal = vi.mocked(api.getMetadata).mock.calls[0][1]!;
+  await fill(
+    app.container.querySelector<HTMLInputElement>('#bookmark-url')!,
+    'https://new.example.com',
+  );
+  expect(signal.aborted).toBe(true);
+  await act(async () =>
+    resolve({
+      url: bookmark.url,
+      title: '旧标题',
+      description: '旧网页描述',
+      iconUrl: '',
+      partial: true,
+      keywords: [],
+      language: '',
+      metadata: {
+        page_url: bookmark.url,
+        canonical_url: bookmark.url,
+        keywords: [],
+        language: '',
+        open_graph: {},
+      },
+    }),
+  );
+  expect(app.container.querySelector<HTMLTextAreaElement>('#bookmark-description')!.value).toBe('');
+  expect(app.container.textContent).not.toContain('部分信息未获取到');
+});
+
+it('清空图标可直接保存为 null，不额外请求图标接口', async () => {
+  const onSubmit = await setup();
+  await click(buttonWithText(app.container, '自定义图标'));
+  await fill(app.container.querySelector<HTMLInputElement>('#bookmark-icon')!, '');
+  await submit();
+  expect(api.getFavicon).not.toHaveBeenCalled();
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ iconUrl: null }));
+});
+
+it('卸载编辑器取消手动图标获取，迟到结果不再触发提交', async () => {
+  let resolve!: (value: Awaited<ReturnType<typeof api.getFavicon>>) => void;
+  vi.mocked(api.getFavicon).mockImplementationOnce(
+    () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  );
+  const onSubmit = await setup();
+  await click(buttonWithText(app.container, '自定义图标'));
+  await click(app.container.querySelector<HTMLButtonElement>('[aria-label="获取图标"]')!);
+  const signal = vi.mocked(api.getFavicon).mock.calls[0][1]!;
+  await app.cleanup();
+  expect(signal.aborted).toBe(true);
+  await act(async () =>
+    resolve({ url: bookmark.url, iconUrl: 'https://example.com/late.ico', source: 'proxy' }),
+  );
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('新建模式传入 defaultCategoryId 时自动提交对应分类', async () => {
+  const onSubmit = vi.fn<(input: BookmarkInput) => Promise<void>>().mockResolvedValue();
+  app = await mount(
+    <BookmarkForm open defaultCategoryId={2} onClose={vi.fn()} onSubmit={onSubmit} />,
+  );
+  await fill(
+    app.container.querySelector<HTMLInputElement>('#bookmark-url')!,
+    'https://docs.example.com',
+  );
+  await fill(app.container.querySelector<HTMLInputElement>('#bookmark-title')!, '示例文档');
+  await submit();
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      title: '示例文档',
+      url: 'https://docs.example.com',
+      categoryId: 2,
+    }),
+  );
 });

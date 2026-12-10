@@ -2,7 +2,7 @@ import type { Bookmark, BookmarkInput, MetadataPreview, Visibility } from '@shar
 
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError, api } from '@nav/api/client';
+import { ApiError, api } from '@/api/client';
 
 export type BookmarkEditorProps = {
   open: boolean;
@@ -10,6 +10,13 @@ export type BookmarkEditorProps = {
   defaultCategoryId?: number | null;
   onSubmit: (input: BookmarkInput) => Promise<void>;
 };
+
+function parseTagsString(raw: string): string[] {
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
 
 function appendTag(tags: string[], raw: string) {
   const result = [...tags];
@@ -20,6 +27,15 @@ function appendTag(tags: string[], raw: string) {
     }
   }
   return result;
+}
+
+function isValidHttpUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 /** 前后台共用的编辑状态与提交规则，不依赖任何呈现组件。 */
@@ -49,6 +65,8 @@ export function useBookmarkEditor({
   const faviconRequest = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const revision = useRef(0);
+  const initialUrlRef = useRef('');
+  const initialIconRef = useRef('');
   useEffect(() => {
     submitting.current = false;
     setLoading(false);
@@ -63,6 +81,8 @@ export function useBookmarkEditor({
   }, [open, bookmark, form.url]);
   useEffect(() => {
     if (!open) return;
+    initialUrlRef.current = bookmark?.url ?? '';
+    initialIconRef.current = bookmark?.iconUrl ?? '';
     setForm(
       bookmark
         ? {
@@ -90,20 +110,22 @@ export function useBookmarkEditor({
     setIconOpen(false);
   }, [open, bookmark, defaultCategoryId]);
 
-  const selectedTags = form.tags
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const selectedTags = parseTagsString(form.tags);
 
   function addTag(raw: string) {
-    setForm((current) => ({ ...current, tags: appendTag(selectedTags, raw).join(', ') }));
+    setForm((current) => ({
+      ...current,
+      tags: appendTag(parseTagsString(current.tags), raw).join(', '),
+    }));
     setTagDraft('');
   }
 
   function removeTag(target: string) {
     setForm((current) => ({
       ...current,
-      tags: selectedTags.filter((item) => item !== target).join(', '),
+      tags: parseTagsString(current.tags)
+        .filter((item) => item !== target)
+        .join(', '),
     }));
   }
 
@@ -119,7 +141,7 @@ export function useBookmarkEditor({
       const result = await api.getFavicon(url, current.signal);
       if (current.signal.aborted) return '';
       if (result.iconUrl) {
-        setForm((current) => ({ ...current, iconUrl: result.iconUrl }));
+        setForm((prev) => ({ ...prev, iconUrl: result.iconUrl }));
       } else if (showError) {
         setError('自动获取图标已关闭，可填写图标地址');
       }
@@ -136,14 +158,19 @@ export function useBookmarkEditor({
 
   async function submit() {
     if (submitting.current) return;
-    if (!form.url.trim() || !form.title.trim()) {
+    const trimmedUrl = form.url.trim();
+    const trimmedTitle = form.title.trim();
+    const trimmedIcon = form.iconUrl.trim();
+    if (!trimmedUrl || !trimmedTitle) {
       setError('请填写标题和网址');
       return;
     }
-    try {
-      new URL(form.url.trim());
-    } catch {
-      setError('网址格式不正确');
+    if (!isValidHttpUrl(trimmedUrl)) {
+      setError('网址格式不正确，仅支持 http:// 或 https://');
+      return;
+    }
+    if (trimmedIcon && !isValidHttpUrl(trimmedIcon)) {
+      setError('图标地址格式不正确，仅支持 http:// 或 https://');
       return;
     }
     submitting.current = true;
@@ -151,16 +178,16 @@ export function useBookmarkEditor({
     setLoading(true);
     setError(null);
     try {
-      const iconUrl = form.iconUrl.trim() || (await fetchFavicon(false));
-      if (currentRevision !== revision.current) return;
+      // 新建且未手动填写图标时省略 iconUrl，交由服务端按配置兜底并签名代理；编辑时允许清空为 null。
+      const iconUrlPayload = trimmedIcon ? trimmedIcon : bookmark ? null : undefined;
       await onSubmit({
         visibility: form.visibility,
-        title: form.title.trim(),
-        url: form.url.trim(),
+        title: trimmedTitle,
+        url: trimmedUrl,
         description: form.description.trim() || null,
-        iconUrl: iconUrl || null,
+        ...(iconUrlPayload !== undefined ? { iconUrl: iconUrlPayload } : {}),
         categoryId: form.categoryId,
-        tags: appendTag(selectedTags, tagDraft),
+        tags: appendTag(parseTagsString(form.tags), tagDraft),
       });
     } catch (caught) {
       if (currentRevision === revision.current)
@@ -174,20 +201,30 @@ export function useBookmarkEditor({
   }
 
   async function fetchMetadata() {
+    const trimmedUrl = form.url.trim();
+    if (!isValidHttpUrl(trimmedUrl)) {
+      setError('网址格式不正确，仅支持 http:// 或 https://');
+      return;
+    }
     metadataRequest.current?.abort();
     const current = new AbortController();
     metadataRequest.current = current;
     setFetching(true);
     setError(null);
     try {
-      const result = await api.getMetadata(form.url.trim(), current.signal);
+      const result = await api.getMetadata(trimmedUrl, current.signal);
       if (current.signal.aborted) return;
       setMetadata(result);
-      setForm((current) => ({
-        ...current,
-        title: current.title || result.title,
-        description: current.description || result.description,
-        iconUrl: current.iconUrl || result.iconUrl,
+      const urlChangedFromInitial =
+        Boolean(initialUrlRef.current) && trimmedUrl !== initialUrlRef.current;
+      setForm((prev) => ({
+        ...prev,
+        title: prev.title || result.title,
+        description: prev.description || result.description,
+        iconUrl:
+          !prev.iconUrl || (urlChangedFromInitial && prev.iconUrl === initialIconRef.current)
+            ? result.iconUrl
+            : prev.iconUrl,
       }));
     } catch (caught) {
       if (!current.signal.aborted)

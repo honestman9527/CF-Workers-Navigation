@@ -3,10 +3,10 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { usePagedBookmarks } from '@nav/features/bookmarks/usePagedBookmarks';
+import { api } from '@/api/client';
+import { usePagedBookmarks } from '@/features/bookmarks/usePagedBookmarks';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getBookmarks: vi.fn(), searchBookmarks: vi.fn() },
   ApiError: class extends Error {},
 }));

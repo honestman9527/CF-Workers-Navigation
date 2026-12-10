@@ -1,9 +1,9 @@
 import { RouterProvider } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 
-import { resolveAuthRedirect } from '@nav/features/auth/redirect';
-import { useAuth } from '@nav/features/auth/useAuth';
-import { router } from '@nav/router';
+import { resolveAuthRedirect } from '@/features/auth/redirect';
+import { useAuth } from '@/features/auth/useAuth';
+import { router } from '@/router';
 
 export default function App() {
   const auth = useAuth();

@@ -1,23 +1,23 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { CategoriesTab } from '@nav/features/admin/CategoriesTab';
-import { OverviewTab } from '@nav/features/admin/OverviewTab';
-import { TagsTab } from '@nav/features/admin/TagsTab';
+import { api } from '@/api/client';
+import { CategoriesTab } from '@/features/admin/CategoriesTab';
+import { OverviewTab } from '@/features/admin/OverviewTab';
+import { TagsTab } from '@/features/admin/TagsTab';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({
   useAuthContext: () => ({ logout: vi.fn() }),
 }));
-vi.mock('@nav/components/Toast', () => ({ pushToast: vi.fn() }));
-vi.mock('@nav/features/visibility/VisibilityField', async (original) => ({
+vi.mock('@/components/ui/toast', () => ({ pushToast: vi.fn() }));
+vi.mock('@/features/visibility/VisibilityField', async (original) => ({
   ...(await original<object>()),
   useVisibilityDefaults: () => ({ data: { defaultCategoryVisibility: 'private' }, error: null }),
 }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: {
     getCategories: vi.fn(),
     getTags: vi.fn(),
@@ -205,4 +205,22 @@ it('分类菜单排序刷新保留展开状态，新建子类入口仍展开父�
   );
   expect(app.container.textContent).toContain('已有子项');
   expect(app.container.querySelector('[aria-label="分类名称"]')).not.toBeNull();
+});
+
+it('分类图标选择器使用 Popover 并在点选图标后自动关闭', async () => {
+  vi.mocked(api.getCategories).mockResolvedValue([category]);
+  vi.mocked(api.updateCategory).mockResolvedValue({ ...category, icon: 'code' });
+  app = await mount(<CategoriesTab />);
+  const trigger = app.container.querySelector<HTMLButtonElement>(
+    '[aria-label="为 现有分类 选择图标"]',
+  )!;
+  await click(trigger);
+  expect(document.querySelector('[data-slot="popover-content"]')).not.toBeNull();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  const iconBtn = document.querySelector<HTMLButtonElement>(
+    '[data-slot="popover-content"] button[aria-label="code"]',
+  )!;
+  await click(iconBtn);
+  expect(api.updateCategory).toHaveBeenCalledWith(1, { icon: 'code' });
+  expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
 });

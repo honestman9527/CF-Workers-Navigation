@@ -4,10 +4,10 @@ import { useNavigate } from '@tanstack/react-router';
 import { Archive, Bookmark, FolderTree, Globe, Inbox, Tags, Trash2 } from 'lucide-react';
 import { useCallback, type CSSProperties } from 'react';
 
+import { api } from '@/api/client';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api } from '@nav/api/client';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { useApiData } from '@nav/hooks/useApiData';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { useApiData } from '@/hooks/useApiData';
 
 import { AdminErrorAlert } from './AdminErrorAlert';
 

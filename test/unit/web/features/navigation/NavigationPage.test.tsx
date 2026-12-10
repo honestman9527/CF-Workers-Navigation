@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { NavigationSearch } from '@nav/features/navigation/search';
+import type { NavigationSearch } from '@/features/navigation/search';
 // @vitest-environment jsdom
 import type { Bookmark, Category, CategorySystemKey } from '@shared/api/types';
 
@@ -8,8 +8,9 @@ import { Provider, createStore } from 'jotai';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { NavigationPage } from '@nav/features/navigation/NavigationPage';
+import { api } from '@/api/client';
+import { Toaster } from '@/components/ui/toast';
+import { NavigationPage } from '@/features/navigation/NavigationPage';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
@@ -29,11 +30,14 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
-vi.mock('@nav/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
-vi.mock('@nav/hooks/useBackground', () => ({ useBackground: () => {} }));
-vi.mock('@nav/hooks/useTheme', () => ({ useTheme: () => ({ theme: 'light', setTheme: vi.fn() }) }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
+vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
+vi.mock('@/hooks/useBackground', () => ({ useBackground: () => {} }));
+vi.mock('@/hooks/useTheme', () => ({
+  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
+  useThemeEffect: () => {},
+}));
+vi.mock('@/api/client', () => ({
   api: {
     getBookmarks: vi.fn(),
     searchBookmarks: vi.fn(),
@@ -78,6 +82,7 @@ function Host({ initial = {} }: { initial?: NavigationSearch }) {
   return (
     <Provider store={store}>
       <NavigationPage />
+      <Toaster />
     </Provider>
   );
 }
@@ -724,7 +729,7 @@ it('登录后可在分类内开启排序模式、前移/后移、一键按名称
   vi.mocked(api.reorderBookmarks).mockRejectedValueOnce(new Error('排序服务异常'));
   await click(toolsAdmin.querySelector<HTMLElement>('[aria-label="前移：Zeta"]')!);
   expect(api.reorderBookmarks).toHaveBeenLastCalledWith([1, 2]);
-  expect(app.container.textContent).toContain('排序服务异常');
+  expect(document.body.textContent).toContain('排序服务异常');
   expect([...toolsAdmin.querySelectorAll('li a')].map((a) => a.textContent)).toEqual([
     expect.stringContaining('Alpha'),
     expect.stringContaining('Zeta'),
@@ -761,7 +766,7 @@ it('登录后可在分类或未分类下直接点击添加并自动预选对应�
   await act(() => vi.dynamicImportSettled());
   await act(async () => {});
 
-  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const dialog = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
   expect(dialog.querySelector('#bookmark-category')?.textContent).toContain('开发');
   await fill(dialog.querySelector<HTMLInputElement>('#bookmark-url')!, 'https://dev.example.com');
   await fill(dialog.querySelector<HTMLInputElement>('#bookmark-title')!, '开发站点');
@@ -778,7 +783,7 @@ it('登录后可在分类或未分类下直接点击添加并自动预选对应�
   const headerAdd = buttonWithText(app.container, '添加书签');
   await click(headerAdd);
   await act(async () => {});
-  const dialog2 = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const dialog2 = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
   expect(dialog2.querySelector('#bookmark-category')?.textContent).toContain('工具');
   await click(buttonWithText(dialog2, '取消'));
 
@@ -790,6 +795,6 @@ it('登录后可在分类或未分类下直接点击添加并自动预选对应�
   expect(addUncat).not.toBeNull();
   await click(addUncat);
   await act(async () => {});
-  const dialog3 = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const dialog3 = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
   expect(dialog3.querySelector('#bookmark-category')?.textContent).toContain('未分类');
 });

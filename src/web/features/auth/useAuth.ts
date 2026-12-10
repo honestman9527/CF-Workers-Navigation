@@ -1,13 +1,18 @@
 import { useSetAtom } from 'jotai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api, ApiError, invalidateApiRequests } from '@nav/api/client';
-import { bootstrapSnapshotAtom, takeBootstrapPrefetch } from '@nav/features/bootstrap/store';
-import { updateSettingsCacheAtom } from '@nav/features/settings/store';
+import { api, ApiError, invalidateApiRequests } from '@/api/client';
+import {
+  bootstrapSnapshotAtom,
+  clearBootstrapPrefetch,
+  peekBootstrapPrefetch,
+} from '@/features/bootstrap/store';
+import { updateSettingsCacheAtom } from '@/features/settings/store';
 import {
   clearVisibilityDefaultsCacheAtom,
   setVisibilityDefaultsCacheAtom,
-} from '@nav/features/visibility/useVisibilityDefaults';
+} from '@/features/visibility/useVisibilityDefaults';
+import { clearIconFailureCache } from '@/lib/iconCache';
 
 export function useAuth() {
   const [authed, setAuthed] = useState(false);
@@ -24,6 +29,7 @@ export function useAuth() {
       authRef.current = value;
       generation.current += 1;
       invalidateApiRequests();
+      clearIconFailureCache();
       setBootstrapSnapshot(null);
       clearVisibilityDefaultsCache();
       setAuthed(value);
@@ -57,10 +63,11 @@ export function useAuth() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const bootstrapPromise = takeBootstrapPrefetch();
+    const bootstrapPromise = peekBootstrapPrefetch();
     if (bootstrapPromise) {
       void bootstrapPromise.then((payload) => {
         if (controller.signal.aborted) return;
+        clearBootstrapPrefetch();
         if (payload) {
           setBootstrapSnapshot(payload);
           updateSettingsCache(payload.settings);
@@ -78,7 +85,9 @@ export function useAuth() {
       void refresh(controller.signal);
     }
     const check = () => {
-      if (document.visibilityState === 'visible') void refresh(controller.signal);
+      if (authRef.current && document.visibilityState === 'visible') {
+        void refresh(controller.signal);
+      }
     };
     const expired = () => {
       if (authRef.current) transition(false);

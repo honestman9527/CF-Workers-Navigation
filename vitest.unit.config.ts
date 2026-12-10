@@ -9,8 +9,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.join(projectRoot, 'src/web'),
-      '@nav': path.join(projectRoot, 'src/web'),
-      '@nav/': path.join(projectRoot, 'src/web/'),
       '@shared': path.join(projectRoot, 'src/shared'),
     },
   },

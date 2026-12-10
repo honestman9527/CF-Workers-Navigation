@@ -1,7 +1,7 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
     "useDefineForClassFields": true,
     "allowJs": false,
     "jsx": "react-jsx",
@@ -9,8 +9,6 @@
     "paths": {
       "@": ["./src/web"],
       "@/*": ["./src/web/*"],
-      "@nav": ["./src/web"],
-      "@nav/*": ["./src/web/*"],
       "@shared": ["./src/shared/index.ts"],
       "@shared/*": ["./src/shared/*"]
     }

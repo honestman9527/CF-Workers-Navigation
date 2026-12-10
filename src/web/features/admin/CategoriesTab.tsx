@@ -3,16 +3,11 @@ import type { Category, Visibility } from '@shared/api/types';
 import { Check, ChevronRight, Folder, FolderPlus, Plus, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 
+import { api } from '@/api/client';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DialogPanel } from '@/components/DialogPanel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import {
   Empty,
   EmptyHeader,
@@ -21,19 +16,18 @@ import {
   EmptyDescription,
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { isComposingKey } from '@/lib/keyboard';
-import { cn } from '@/lib/utils';
-import { api } from '@nav/api/client';
-import { ConfirmDialog } from '@nav/components/ConfirmDialog';
-import { DialogPanel } from '@nav/components/DialogPanel';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
+import { useAuthContext } from '@/features/auth/useAuthContext';
 import {
   VisibilityField,
   VisibilityBadge,
   useVisibilityDefaults,
-} from '@nav/features/visibility/VisibilityField';
-import { useApiData } from '@nav/hooks/useApiData';
+} from '@/features/visibility/VisibilityField';
+import { useApiData } from '@/hooks/useApiData';
+import { isComposingKey } from '@/lib/keyboard';
+import { cn } from '@/lib/utils';
 import { COMMON_CATEGORY_SYSTEM_KEY } from '@shared/category-rules';
 
 import { CATEGORY_ICON_KEYS, categoryIcon } from '../categories/icons';
@@ -60,6 +54,7 @@ export function CategoriesTab() {
   const [createName, setCreateName] = useState('');
   const [editing, setEditing] = useState<{ id: number; name: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Category | null>(null);
+  const [iconPickerId, setIconPickerId] = useState<number | null>(null);
   // 仅显示一级分类；展开状态在当前页面的数据刷新后保留。
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
@@ -163,8 +158,14 @@ export function CategoriesTab() {
   }
 
   async function remove(target: Category) {
-    setConfirmDelete(null);
-    await run(() => api.deleteCategory(target.id), { message: '分类已删除', refresh });
+    if (busy) return;
+    await run(
+      async () => {
+        await api.deleteCategory(target.id);
+        setConfirmDelete(null);
+      },
+      { message: '分类已删除', refresh },
+    );
   }
 
   const confirmDeleteMeta = useMemo(() => {
@@ -306,9 +307,12 @@ export function CategoriesTab() {
             <span className="grid size-9 shrink-0 place-items-center" aria-hidden />
           )}
 
-          {/* 图标选择触发器 */}
-          <DropdownMenu>
-            <DropdownMenuTrigger
+          {/* 图标选择触发器（Popover 替代违规 menu，点击图标即关闭） */}
+          <Popover
+            open={iconPickerId === node.id}
+            onOpenChange={(nextOpen) => setIconPickerId(nextOpen ? node.id : null)}
+          >
+            <PopoverTrigger
               render={
                 <button
                   type="button"
@@ -323,14 +327,14 @@ export function CategoriesTab() {
                 />
               }
             >
-              <Icon className="size-3.5" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>选择分类图标</DropdownMenuLabel>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <div className="grid grid-cols-5 gap-1 p-1.5">
+              <Icon aria-hidden="true" className="size-3.5" />
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-56 gap-1.5 p-2">
+              <PopoverTitle className="px-1 text-xs font-semibold text-muted-foreground">
+                选择分类图标
+              </PopoverTitle>
+              <Separator />
+              <div className="grid grid-cols-5 gap-1 pt-0.5">
                 {CATEGORY_ICON_KEYS.map((key) => {
                   const OptionIcon = categoryIcon(key);
                   return (
@@ -338,19 +342,23 @@ export function CategoriesTab() {
                       key={key}
                       type="button"
                       aria-label={key}
-                      onClick={() => void setIcon(node, key)}
+                      aria-pressed={key === node.icon}
+                      onClick={() => {
+                        setIconPickerId(null);
+                        void setIcon(node, key);
+                      }}
                       className={cn(
-                        'grid size-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground',
+                        'grid size-9 cursor-pointer place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground',
                         key === node.icon && 'bg-primary/10 text-primary',
                       )}
                     >
-                      <OptionIcon className="size-4" />
+                      <OptionIcon aria-hidden="true" className="size-4" />
                     </button>
                   );
                 })}
               </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            </PopoverContent>
+          </Popover>
 
           {/* 分类名称 */}
           {isEditing ? (
@@ -487,6 +495,7 @@ export function CategoriesTab() {
       <DialogPanel
         open={permissionTarget !== null}
         onClose={() => setPermissionTarget(null)}
+        dismissible={!busy}
         title="分类访问权限"
       >
         <div className="flex flex-col gap-5">

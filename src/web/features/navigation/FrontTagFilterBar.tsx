@@ -3,9 +3,9 @@ import type { Tag } from '@shared/api/types';
 import { ChevronDown, ChevronUp, Hash, Search, Tags, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { sortTagsByPopularity } from '@/features/selection/options';
 import { isComposingKey } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
-import { sortTagsByPopularity } from '@nav/features/selection/options';
 
 import { FrontButton } from './controls';
 

@@ -30,7 +30,7 @@ function staticHeaders(): Plugin {
         "default-src 'self'",
         `script-src 'self' ${hashes.join(' ')}`,
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' https: http: data:",
+        "img-src 'self' https: http:",
         "font-src 'self'",
         "connect-src 'self'",
         "object-src 'none'",
@@ -41,7 +41,7 @@ function staticHeaders(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: '_headers',
-        source: `/*\n  Content-Security-Policy: ${policy}\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), geolocation=(), microphone=(), focus-without-user-activation=()\n  Cross-Origin-Opener-Policy: same-origin-allow-popups\n  Cross-Origin-Resource-Policy: same-origin\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n`,
+        source: `/*\n  Content-Security-Policy: ${policy}\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), geolocation=(), microphone=(), focus-without-user-activation=()\n  Cross-Origin-Opener-Policy: same-origin-allow-popups\n  Cross-Origin-Resource-Policy: same-origin\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n/favicon.ico\n  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000\n/hm-light.svg\n  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000\n/hm-dark.svg\n  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000\n/icons/*\n  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000\n`,
       });
     },
   };
@@ -54,7 +54,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': webRoot,
-      '@nav': webRoot,
       '@shared': path.join(projectRoot, 'src/shared'),
     },
   },
@@ -67,17 +66,22 @@ export default defineConfig({
         chunkFileNames: 'assets/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash].[ext]',
         manualChunks(id) {
-          if (!id.includes('node_modules')) return;
-          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
-            return 'vendor-react';
-          }
-          if (id.includes('@tanstack/react-router')) {
-            return 'vendor-router';
-          }
-          if (id.includes('@base-ui/react')) {
+          const normalized = id.replace(/\\/g, '/');
+          if (!normalized.includes('/node_modules/')) return;
+          if (normalized.includes('/@base-ui/react/')) {
             return 'vendor-base-ui';
           }
-          if (id.includes('lucide-react')) {
+          if (
+            normalized.includes('/react/') ||
+            normalized.includes('/react-dom/') ||
+            normalized.includes('/scheduler/')
+          ) {
+            return 'vendor-react';
+          }
+          if (normalized.includes('/@tanstack/react-router/')) {
+            return 'vendor-router';
+          }
+          if (normalized.includes('/lucide-react/')) {
             return 'vendor-icons';
           }
         },

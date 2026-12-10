@@ -4,13 +4,13 @@ import type { Bookmark, BookmarkInput } from '@shared/api/types';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { useBookmarkEditor } from '@nav/features/bookmarks/useBookmarkEditor';
-import { useBookmarkMutations } from '@nav/features/bookmarks/useBookmarkMutations';
+import { api } from '@/api/client';
+import { useBookmarkEditor } from '@/features/bookmarks/useBookmarkEditor';
+import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
 
 import { mount } from '../../render';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: {
     createBookmark: vi.fn(),
     updateBookmark: vi.fn(),

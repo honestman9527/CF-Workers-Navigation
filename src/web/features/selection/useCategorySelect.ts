@@ -1,5 +1,7 @@
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 
+import { isComposingKey } from '@/lib/keyboard';
+
 import { matchOption, type SearchSelectProps, type SelectOption } from './options';
 
 function ancestorsOf(byValue: ReadonlyMap<string, SelectOption>, value: string): Set<string> {
@@ -105,7 +107,7 @@ export function useCategorySelect({ options, value, onChange, disabled }: Search
     changeOpen(false);
   }
   function keyDown(event: KeyboardEvent, option: SelectOption) {
-    if (event.nativeEvent.isComposing) return;
+    if (isComposingKey(event.nativeEvent)) return;
     const index = rows.findIndex((row) => row.value === option.value);
     switch (event.key) {
       case 'ArrowDown':

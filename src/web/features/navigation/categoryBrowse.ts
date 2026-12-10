@@ -1,4 +1,4 @@
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 
 import { COMMON_CATEGORY_SYSTEM_KEY } from '@shared/category-rules';
 

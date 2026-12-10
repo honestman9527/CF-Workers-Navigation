@@ -4,8 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { cn } from '@/lib/utils';
 
 /**
- * 通用对话框外壳：受控 open/onClose，直接组合 shadcn dialog。
- * 仅管理界面使用；前台直接组合 Base UI。
+ * 前后台统一对话框外壳：受控 open/onClose，内置标准可见头部（标题、可选说明与关闭按钮），
+ * 消除 sr-only 与手写 h2 双标题冲突。
  */
 export function DialogPanel({
   open,
@@ -14,7 +14,6 @@ export function DialogPanel({
   size = 'md',
   dismissible = true,
   scrollable = true,
-  labelledBy,
   title,
   description,
 }: {
@@ -24,8 +23,7 @@ export function DialogPanel({
   size?: 'md' | 'lg' | 'xl';
   dismissible?: boolean;
   scrollable?: boolean;
-  labelledBy?: string;
-  title?: string;
+  title: string;
   description?: string;
 }) {
   const sizeClass = size === 'lg' ? 'sm:max-w-xl' : size === 'xl' ? 'sm:max-w-2xl' : 'sm:max-w-lg';
@@ -46,19 +44,23 @@ export function DialogPanel({
       <DialogContent
         showCloseButton={dismissible}
         className={cn(
-          'admin-surface flex max-h-[min(86dvh,44rem)] flex-col gap-0 overflow-hidden rounded-2xl border-border/60 p-0 shadow-xl sm:max-h-[min(92dvh,100%)]',
+          'flex max-h-[min(86dvh,44rem)] flex-col gap-0 overflow-hidden rounded-2xl border-border/60 p-0 shadow-xl sm:max-h-[min(92dvh,100%)]',
           sizeClass,
         )}
-        aria-labelledby={labelledBy}
       >
-        {title ? <DialogTitle className="sr-only">{title}</DialogTitle> : null}
-        {description ? (
-          <DialogDescription className="sr-only">{description}</DialogDescription>
-        ) : null}
-        {!title && !labelledBy ? <DialogTitle className="sr-only">对话框</DialogTitle> : null}
+        <div className="shrink-0 border-b border-border/60 px-4 pt-3.5 pr-12 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
+          <DialogTitle className="font-display text-base font-semibold tracking-tight sm:text-lg">
+            {title}
+          </DialogTitle>
+          {description ? (
+            <DialogDescription className="mt-1 text-xs leading-5 sm:mt-1.5 sm:text-sm sm:leading-6">
+              {description}
+            </DialogDescription>
+          ) : null}
+        </div>
         {scrollable ? (
           <div className="scrollbar-safe scroll-shadow-y min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className="p-4 sm:p-7">{children}</div>
+            <div className="px-4 py-3.5 sm:px-6 sm:py-5">{children}</div>
           </div>
         ) : (
           children

@@ -14,12 +14,12 @@ const oxlint = path.join(
 
 it.each([
   ['src/shared/probe.ts', '../worker/types', false],
-  ['src/shared/probe.ts', '@nav/api/client', false],
+  ['src/shared/probe.ts', '@/api/client', false],
   ['src/worker/probe.ts', '../web/main', false],
   ['src/worker/probe.ts', '@/api/client', false],
   ['src/web/probe.ts', '../worker/app', false],
-  ['src/web/features/navigation/probe.ts', '@nav/features/admin/AdminPage', false],
-  ['src/web/features/navigation/probe.ts', '../../components/ui/button', false],
+  ['src/web/features/navigation/probe.ts', '@/features/admin/AdminPage', false],
+  ['src/web/features/navigation/probe.ts', '../../components/ui/button', true],
   ['src/web/features/bookmarks/useProbe.ts', '@/components/ui/button', false],
   ['src/web/features/bookmarks/useProbe.ts', '../../admin/AdminPage', false],
   ['src/worker/probe.ts', '../shared/api/types', true],

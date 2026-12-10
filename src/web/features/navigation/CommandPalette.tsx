@@ -1,4 +1,4 @@
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 import type { Bookmark, Tag } from '@shared/api/types';
 
 import { Dialog } from '@base-ui/react/dialog';
@@ -33,14 +33,15 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
+import { api, ApiError } from '@/api/client';
+import { ImageWithFallback } from '@/components/ImageWithFallback';
+import { flattenCategoryTree } from '@/features/categories/tree';
+import { sortTagsByPopularity } from '@/features/selection/options';
+import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
 import { isComposingKey } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
-import { api, ApiError } from '@nav/api/client';
-import { ImageWithFallback } from '@nav/components/ImageWithFallback';
-import { flattenCategoryTree } from '@nav/features/categories/tree';
-import { sortTagsByPopularity } from '@nav/features/selection/options';
 import { COMMON_CATEGORY_SYSTEM_KEY } from '@shared/category-rules';
 import { domainOf } from '@shared/search';
 
@@ -104,11 +105,11 @@ function EntryIcon({ entry }: { entry: PaletteEntry }) {
         <ImageWithFallback
           src={entry.iconUrl ?? null}
           loading="lazy"
+          width={16}
+          height={16}
           className="size-4 rounded-sm object-contain"
           fallback={
-            <span className="text-xs font-semibold text-primary">
-              {entry.title.charAt(0).toUpperCase()}
-            </span>
+            <span className="text-xs font-semibold text-primary">{firstGlyph(entry.title)}</span>
           }
         />
       </span>
@@ -210,11 +211,13 @@ export function CommandPalette({
   onLogin: () => void;
   onUnauthorized: () => void;
 }) {
+  const listId = useId();
   const [query, setQuery] = useState('');
   const [composing, setComposing] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [remoteItems, setRemoteItems] = useState<Bookmark[]>([]);
   const [searchingRemote, setSearchingRemote] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const unauthorizedRef = useRef(onUnauthorized);
@@ -230,6 +233,7 @@ export function CommandPalette({
       setActiveIndex(0);
       setRemoteItems([]);
       setSearchingRemote(false);
+      setRemoteError(null);
     }
   }, [open]);
 
@@ -240,10 +244,12 @@ export function CommandPalette({
     if (!trimmed) {
       setRemoteItems([]);
       setSearchingRemote(false);
+      setRemoteError(null);
       return;
     }
     const controller = new AbortController();
     setSearchingRemote(true);
+    setRemoteError(null);
     const timer = window.setTimeout(() => {
       void api
         .searchBookmarks(trimmed, { view: 'active', limit: 8 }, controller.signal)
@@ -251,6 +257,7 @@ export function CommandPalette({
           if (!controller.signal.aborted) {
             setRemoteItems(page.items);
             setSearchingRemote(false);
+            setRemoteError(null);
           }
         })
         .catch((error: unknown) => {
@@ -258,7 +265,9 @@ export function CommandPalette({
           setSearchingRemote(false);
           if (error instanceof ApiError && error.status === 401) {
             unauthorizedRef.current();
+            return;
           }
+          setRemoteError(error instanceof Error ? error.message : '站内书签检索失败，请稍后重试');
         });
     }, 200);
 
@@ -314,7 +323,7 @@ export function CommandPalette({
       title: bookmark.title,
       subtitle: bookmark.description || domainOf(bookmark.url),
       badge: bookmark.categoryName ?? undefined,
-      iconUrl: bookmark.iconUrl,
+      iconUrl: bookmarkIconSrc(bookmark),
       privateItem: bookmark.effectiveVisibility === 'private',
       onSelect: () => {
         onOpenBookmark(bookmark.url);
@@ -612,6 +621,8 @@ export function CommandPalette({
   ]);
 
   const safeIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
+  const activeOptionId =
+    safeIndex >= 0 && entries[safeIndex] ? `${listId}-opt-${entries[safeIndex].id}` : undefined;
 
   useEffect(() => {
     setActiveIndex(0);
@@ -652,6 +663,11 @@ export function CommandPalette({
             <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <input
               ref={inputRef}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={open}
+              aria-controls={listId}
+              aria-activedescendant={activeOptionId}
               value={query}
               onCompositionStart={() => setComposing(true)}
               onCompositionEnd={() => setComposing(false)}
@@ -699,6 +715,7 @@ export function CommandPalette({
 
           <div
             ref={listRef}
+            id={listId}
             role="listbox"
             aria-label="命令结果"
             className="scrollbar-safe min-h-0 flex-1 scroll-edge-fade overflow-y-auto overscroll-contain p-2"
@@ -708,9 +725,16 @@ export function CommandPalette({
                 正在检索站内书签…
               </p>
             ) : null}
+            {remoteError ? (
+              <p role="alert" className="px-3 py-2 text-xs text-destructive">
+                站内书签检索失败：{remoteError}
+              </p>
+            ) : null}
             {grouped.length === 0 && !searchingRemote ? (
               <div className="px-4 py-10 text-center text-sm text-muted-foreground">
-                没有匹配的结果，试试输入其他关键词
+                {remoteError
+                  ? '远程检索不可用，且没有匹配的本地命令'
+                  : '没有匹配的结果，试试输入其他关键词'}
               </div>
             ) : (
               grouped.map(({ group, items }) => (
@@ -724,8 +748,10 @@ export function CommandPalette({
                       return (
                         <button
                           key={entry.id}
+                          id={`${listId}-opt-${entry.id}`}
                           type="button"
                           role="option"
+                          tabIndex={-1}
                           aria-selected={selected}
                           data-cmd-index={index}
                           onMouseEnter={() => setActiveIndex(index)}

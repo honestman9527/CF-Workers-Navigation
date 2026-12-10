@@ -1,4 +1,4 @@
-import type { AuthContext } from '@nav/features/auth/context';
+import type { AuthContext } from '@/features/auth/context';
 
 import { createRouter, parseSearchWith, stringifySearchWith } from '@tanstack/react-router';
 

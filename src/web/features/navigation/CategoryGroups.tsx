@@ -1,11 +1,11 @@
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 
 import type { BookmarkActions } from './BookmarkSection';
 
 import { LockKeyhole } from 'lucide-react';
 import { useState } from 'react';
 
-import { categoryIcon } from '@nav/features/categories/icons';
+import { categoryIcon } from '@/features/categories/icons';
 
 import { FeedContent, SortModeToggle, CategoryAddButton } from './BookmarkSection';
 import { categorySectionId } from './categoryBrowse';
@@ -59,6 +59,7 @@ export function CategoryGroups({
             key={category.id}
             category={category}
             direct={category.id === root.id}
+            eagerIcons={index === 0}
             deferred={index >= 2}
             hideEmpty={category.id === root.id && root.children.length > 0}
             selected={selectedSlug === category.slug && category.id !== root.id}
@@ -75,6 +76,7 @@ export function CategoryGroups({
 function CategoryGroup({
   category,
   direct,
+  eagerIcons,
   deferred,
   hideEmpty,
   selected,
@@ -84,6 +86,7 @@ function CategoryGroup({
 }: {
   category: CategoryNode;
   direct: boolean;
+  eagerIcons: boolean;
   deferred: boolean;
   hideEmpty: boolean;
   selected: boolean;
@@ -148,6 +151,7 @@ function CategoryGroup({
         feed={feed}
         actions={actions}
         showCategoryBadge={false}
+        eagerIcons={eagerIcons}
         reorderable
         sortMode={sortMode && canReorder}
         emptyMessage="这个分类还没有网站。"

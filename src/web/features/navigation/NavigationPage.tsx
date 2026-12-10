@@ -18,8 +18,38 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
+import { api } from '@/api/client';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { pushToast } from '@/components/ui/toast';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipHint,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
+import { bootstrapSnapshotAtom } from '@/features/bootstrap/store';
+import { buildCategoryTree, descendantTotals } from '@/features/categories/tree';
+import { BrandIcon } from '@/features/layout/BrandIcon';
+import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
+import { useApiData } from '@/hooks/useApiData';
+import { useAppearance, useAppearanceEffect } from '@/hooks/useAppearance';
+import { useBackground } from '@/hooks/useBackground';
+import { useSettings } from '@/hooks/useSettings';
+import { useTheme, useThemeEffect } from '@/hooks/useTheme';
 import {
   canFocusSearch,
   isCommandPaletteShortcut,
@@ -28,17 +58,6 @@ import {
 } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
 import { runViewTransition } from '@/lib/viewTransition';
-import { api } from '@nav/api/client';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { useBookmarkMutations } from '@nav/features/bookmarks/useBookmarkMutations';
-import { bootstrapSnapshotAtom } from '@nav/features/bootstrap/store';
-import { buildCategoryTree, descendantTotals } from '@nav/features/categories/tree';
-import { BrandIcon } from '@nav/features/layout/BrandIcon';
-import { useApiData } from '@nav/hooks/useApiData';
-import { useAppearance } from '@nav/hooks/useAppearance';
-import { useBackground } from '@nav/hooks/useBackground';
-import { useSettings } from '@nav/hooks/useSettings';
-import { useTheme } from '@nav/hooks/useTheme';
 import {
   buildSearchUrl,
   DEFAULT_SEARCH_ENGINES,
@@ -47,23 +66,20 @@ import {
   parseBangQuery,
 } from '@shared/search';
 
-import { AppearancePopover } from './AppearancePopover';
 import { createBookmarkFeedCache } from './bookmarkFeedCache';
 import { BookmarkSection, type BookmarkActions } from './BookmarkSection';
 import { CategoryGroups } from './CategoryGroups';
 import { CategoryNavTree } from './CategoryNavTree';
 import { FrontButton } from './controls';
-import { FrontDialog } from './FrontDialog';
 import { FrontTagFilterBar } from './FrontTagFilterBar';
-import { FrontTooltip, FrontTooltipProvider } from './FrontTooltip';
 import { NavigationMenu } from './NavigationMenu';
 import { type SearchMode } from './search';
 import { useBookmarkFeed } from './useBookmarkFeed';
 import { useCategoryBrowse } from './useCategoryBrowse';
 
-const loadFrontBookmarkEditor = () => import('./FrontBookmarkEditor');
-const FrontBookmarkEditor = lazy(() =>
-  loadFrontBookmarkEditor().then((module) => ({ default: module.FrontBookmarkEditor })),
+const loadBookmarkForm = () => import('@/features/bookmarks/BookmarkForm');
+const BookmarkForm = lazy(() =>
+  loadBookmarkForm().then((module) => ({ default: module.BookmarkForm })),
 );
 const loadCommandPalette = () => import('./CommandPalette');
 const CommandPalette = lazy(() =>
@@ -82,6 +98,8 @@ type EditorState =
 
 /** 认证身份变化时立即卸载全部列表、索引与编辑草稿。 */
 export function NavigationPage() {
+  useThemeEffect();
+  useAppearanceEffect();
   const auth = useAuthContext();
   return <NavigationSurface key={auth.authed ? 'admin' : 'public'} />;
 }
@@ -141,7 +159,6 @@ function NavigationSurface() {
   });
   const [editor, setEditor] = useState<EditorState>(null);
   const [pendingTrash, setPendingTrash] = useState<Bookmark | null>(null);
-  const [notice, setNotice] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
   const logoutPending = useRef(false);
   const input = useRef<HTMLInputElement>(null);
@@ -161,7 +178,7 @@ function NavigationSurface() {
   useEffect(() => {
     if (!auth.authed) return;
     const preload = () => {
-      void loadFrontBookmarkEditor();
+      void loadBookmarkForm();
     };
     if (typeof window.requestIdleCallback === 'function') {
       const id = window.requestIdleCallback(preload);
@@ -184,7 +201,7 @@ function NavigationSurface() {
     try {
       await auth.logout();
     } catch {
-      if (alive.current) setNotice('退出登录失败，请重试');
+      if (alive.current) pushToast('退出登录失败，请重试', 'error');
     } finally {
       logoutPending.current = false;
       if (alive.current) setLoggingOut(false);
@@ -236,8 +253,14 @@ function NavigationSurface() {
     onUnauthorized: unauthorized,
   });
 
-  // 汇总当前已加载/缓存的书签，供命令面板默认展示。
+  const snapshotVersion = useSyncExternalStore(
+    feedCache.subscribeSnapshots,
+    feedCache.getSnapshotVersion,
+  );
+
+  // 汇总当前已加载/缓存的书签，供命令面板默认展示（订阅快照版本号保证始终最新）。
   const recentBookmarks = useMemo(() => {
+    void snapshotVersion;
     const map = new Map<number, Bookmark>();
     for (const item of results.items) map.set(item.id, item);
     for (const snapshot of feedCache.snapshots.values()) {
@@ -246,7 +269,7 @@ function NavigationSurface() {
       }
     }
     return [...map.values()];
-  }, [results.items, feedCache.snapshots]);
+  }, [results.items, feedCache.snapshots, snapshotVersion]);
 
   const effectiveResolvedTheme = resolvedTheme ?? (theme === 'dark' ? 'dark' : 'light');
 
@@ -288,7 +311,13 @@ function NavigationSurface() {
         toggleSidebar();
         return;
       }
-      if (!commandOpen && !drawerOpen && canFocusSearch(event)) {
+      if (
+        editor === null &&
+        pendingTrash === null &&
+        !commandOpen &&
+        !drawerOpen &&
+        canFocusSearch(event)
+      ) {
         event.preventDefault();
         input.current?.focus();
       }
@@ -301,12 +330,9 @@ function NavigationSurface() {
     void browse.selectCategory(category, draft);
   }
   function selectMode(next: SearchMode) {
-    runViewTransition(
-      () => {
-        void update({ ...search, mode: next, q: draft.trim() || undefined });
-      },
-      { kind: 'fade' },
-    );
+    void update({ ...search, mode: next, q: draft.trim() || undefined }, false, {
+      viewTransition: true,
+    });
   }
   function clearSearch() {
     setDraft('');
@@ -363,17 +389,17 @@ function NavigationSurface() {
     onSuccess(change) {
       if (!alive.current) return;
       if (change.kind === 'copied') {
-        setNotice(`已复制到「${change.bookmark.categoryName ?? '未分类'}」`);
+        pushToast(`已复制到「${change.bookmark.categoryName ?? '未分类'}」`, 'success');
       } else if (change.kind === 'created' || change.kind === 'updated') {
         setEditor(null);
-        setNotice('书签已保存');
+        pushToast('书签已保存', 'success');
       } else if (change.kind === 'trashed') {
         setPendingTrash(null);
-        setNotice('已移入回收站，可在后台恢复');
+        pushToast('已移入回收站，可在后台恢复', 'success');
       }
     },
     onError(message) {
-      if (alive.current) setNotice(message);
+      if (alive.current) pushToast(message, 'error');
     },
   });
   const currentDefaultCategoryId = useMemo(() => {
@@ -386,11 +412,15 @@ function NavigationSurface() {
   }, [search.category, fallbackUncategorized, categories.data, browse.root]);
 
   const preloadEditor = useCallback(() => {
-    void loadFrontBookmarkEditor();
+    void loadBookmarkForm();
   }, []);
 
   const openCreateBookmark = useCallback((categoryId: number | null) => {
     setEditor({ kind: 'new', categoryId });
+  }, []);
+
+  const notifyMessage = useCallback((message: string) => {
+    pushToast(message, message.includes('失败') || message.includes('异常') ? 'error' : 'info');
   }, []);
 
   async function saveBookmark(value: BookmarkInput) {
@@ -415,7 +445,7 @@ function NavigationSurface() {
     onDelete: (bookmark) => setPendingTrash(bookmark),
     onSelectTag: selectTagByName,
     onSelectCategory: (slug) => selectCategory(slug),
-    onNotice: setNotice,
+    onNotice: notifyMessage,
     onUnauthorized: unauthorized,
   };
   const targetAvailable =
@@ -538,7 +568,7 @@ function NavigationSurface() {
       </header>
 
       {/* 桌面端可折叠左侧边栏（>= lg）：支持展开完整两级树与折叠紧凑图标栏（Icon Rail） */}
-      <FrontTooltipProvider>
+      <TooltipProvider delay={220} closeDelay={0}>
         <aside
           id="front-sidebar"
           data-state={sidebarOpen ? 'expanded' : 'collapsed'}
@@ -580,21 +610,23 @@ function NavigationSurface() {
                 </Link>
               ) : null}
 
-              <FrontTooltip
-                key="sidebar-toggle"
-                enabled={!sidebarOpen}
-                content="展开侧边栏 (⌘B / Ctrl+B)"
-              >
-                <FrontButton
-                  aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-                  aria-expanded={sidebarOpen}
-                  aria-controls="front-sidebar"
-                  title={sidebarOpen ? '收起为图标栏 (⌘B / Ctrl+B)' : '展开侧边栏 (⌘B / Ctrl+B)'}
-                  onClick={toggleSidebar}
-                  className={cn(
-                    'group relative rounded-xl p-0',
-                    sidebarOpen ? 'size-9 min-h-9' : 'grid size-11 place-items-center',
-                  )}
+              <Tooltip key="sidebar-toggle" disabled={sidebarOpen}>
+                <TooltipTrigger
+                  render={
+                    <FrontButton
+                      aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
+                      aria-expanded={sidebarOpen}
+                      aria-controls="front-sidebar"
+                      title={
+                        sidebarOpen ? '收起为图标栏 (⌘B / Ctrl+B)' : '展开侧边栏 (⌘B / Ctrl+B)'
+                      }
+                      onClick={toggleSidebar}
+                      className={cn(
+                        'group relative rounded-xl p-0',
+                        sidebarOpen ? 'size-9 min-h-9' : 'grid size-11 place-items-center',
+                      )}
+                    />
+                  }
                 >
                   {sidebarOpen ? (
                     <PanelLeftClose aria-hidden="true" className="size-4" />
@@ -613,8 +645,13 @@ function NavigationSurface() {
                       </span>
                     </>
                   )}
-                </FrontButton>
-              </FrontTooltip>
+                </TooltipTrigger>
+                {!sidebarOpen ? (
+                  <TooltipContent side="right" sideOffset={10}>
+                    展开侧边栏 (⌘B / Ctrl+B)
+                  </TooltipContent>
+                ) : null}
+              </Tooltip>
             </div>
 
             {sidebarOpen ? (
@@ -635,7 +672,7 @@ function NavigationSurface() {
                 </kbd>
               </button>
             ) : (
-              <FrontTooltip content="命令面板 (⌘K / Ctrl+K)">
+              <TooltipHint content="命令面板 (⌘K / Ctrl+K)">
                 <FrontButton
                   tone="subtle"
                   onPointerEnter={() => void loadCommandPalette()}
@@ -646,7 +683,7 @@ function NavigationSurface() {
                 >
                   <Search aria-hidden="true" className="size-4" />
                 </FrontButton>
-              </FrontTooltip>
+              </TooltipHint>
             )}
 
             <CategoryNavTree
@@ -655,7 +692,6 @@ function NavigationSurface() {
               activeRoot={browse.activeRoot}
               defaultRootSlug={browse.defaultRoot?.slug}
               selectedCategory={search.category}
-              searching={searching}
               collapsed={!sidebarOpen}
               onSelectCategory={selectCategory}
             />
@@ -703,7 +739,7 @@ function NavigationSurface() {
                 />
 
                 {auth.authed ? (
-                  <FrontTooltip
+                  <TooltipHint
                     side="top"
                     sideOffset={8}
                     content={loggingOut ? '退出中…' : '退出登录'}
@@ -717,7 +753,7 @@ function NavigationSurface() {
                     >
                       <LogOut aria-hidden="true" className="size-4" />
                     </FrontButton>
-                  </FrontTooltip>
+                  </TooltipHint>
                 ) : null}
               </div>
             </div>
@@ -738,7 +774,7 @@ function NavigationSurface() {
               />
               {auth.authed ? (
                 <>
-                  <FrontTooltip content="管理后台">
+                  <TooltipHint content="管理后台">
                     <FrontButton
                       tone="quiet"
                       aria-label="管理后台"
@@ -747,8 +783,8 @@ function NavigationSurface() {
                     >
                       <LayoutDashboard aria-hidden="true" className="size-4" />
                     </FrontButton>
-                  </FrontTooltip>
-                  <FrontTooltip content={loggingOut ? '退出中…' : '退出登录'}>
+                  </TooltipHint>
+                  <TooltipHint content={loggingOut ? '退出中…' : '退出登录'}>
                     <FrontButton
                       tone="quiet"
                       aria-label="退出登录"
@@ -758,10 +794,10 @@ function NavigationSurface() {
                     >
                       <LogOut aria-hidden="true" className="size-4" />
                     </FrontButton>
-                  </FrontTooltip>
+                  </TooltipHint>
                 </>
               ) : (
-                <FrontTooltip content="管理员登录">
+                <TooltipHint content="管理员登录">
                   <FrontButton
                     tone="quiet"
                     aria-label="管理员登录"
@@ -770,12 +806,12 @@ function NavigationSurface() {
                   >
                     <LogIn aria-hidden="true" className="size-4" />
                   </FrontButton>
-                </FrontTooltip>
+                </TooltipHint>
               )}
             </div>
           )}
         </aside>
-      </FrontTooltipProvider>
+      </TooltipProvider>
 
       <div className="flex min-w-0 flex-1 flex-col justify-between px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
         <main className="mx-auto w-full max-w-[90rem] min-w-0 flex-1">
@@ -1103,7 +1139,6 @@ function NavigationSurface() {
             activeRoot={browse.activeRoot}
             defaultRootSlug={browse.defaultRoot?.slug}
             selectedCategory={search.category}
-            searching={searching}
             onSelectCategory={selectCategory}
             theme={theme}
             resolvedTheme={effectiveResolvedTheme}
@@ -1156,18 +1191,6 @@ function NavigationSurface() {
         </Suspense>
       ) : null}
 
-      {notice ? (
-        <div
-          role="status"
-          className="glass-surface overlay-enter fixed right-4 bottom-4 left-4 z-40 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-4 rounded-2xl border border-border bg-popover py-2 pr-1.5 pl-5 text-sm text-popover-foreground shadow-xl"
-        >
-          <span>{notice}</span>
-          <FrontButton aria-label="关闭提示" onClick={() => setNotice('')} className="size-10 p-0">
-            <X className="size-4" />
-          </FrontButton>
-        </div>
-      ) : null}
-
       {auth.authed && editor ? (
         <Suspense
           fallback={
@@ -1179,45 +1202,31 @@ function NavigationSurface() {
             </p>
           }
         >
-          <FrontBookmarkEditor
+          <BookmarkForm
             open
             bookmark={editor.kind === 'edit' ? editor.bookmark : undefined}
             defaultCategoryId={editor.kind === 'new' ? editor.categoryId : null}
             onClose={() => setEditor(null)}
             onSubmit={saveBookmark}
-            categories={categories.data ?? []}
-            tags={tags.data ?? []}
+            availableCategories={categories.data ?? []}
+            availableTags={tags.data ?? []}
           />
         </Suspense>
       ) : null}
 
-      {auth.authed && pendingTrash ? (
-        <FrontDialog
-          open
-          onClose={() => setPendingTrash(null)}
-          title={`移入回收站「${pendingTrash.title}」？`}
-          description="书签将移入回收站，后续仍可在管理后台恢复或永久删除。"
-          dismissible={!mutations.pendingIds.has(pendingTrash.id)}
-          maxWidthClass="max-w-md"
-        >
-          <div className="flex justify-end gap-2 pt-2">
-            <FrontButton
-              tone="subtle"
-              disabled={mutations.pendingIds.has(pendingTrash.id)}
-              onClick={() => setPendingTrash(null)}
-            >
-              取消
-            </FrontButton>
-            <FrontButton
-              tone="danger"
-              disabled={mutations.pendingIds.has(pendingTrash.id)}
-              onClick={() => void confirmTrashBookmark()}
-            >
-              {mutations.pendingIds.has(pendingTrash.id) ? '处理中…' : '确认移入回收站'}
-            </FrontButton>
-          </div>
-        </FrontDialog>
-      ) : null}
+      <ConfirmDialog
+        open={Boolean(auth.authed && pendingTrash)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setPendingTrash(null);
+        }}
+        title={pendingTrash ? `移入回收站「${pendingTrash.title}」？` : ''}
+        description="书签将移入回收站，后续仍可在管理后台恢复或永久删除。"
+        confirmLabel={
+          pendingTrash && mutations.pendingIds.has(pendingTrash.id) ? '处理中…' : '确认移入回收站'
+        }
+        busy={Boolean(pendingTrash && mutations.pendingIds.has(pendingTrash.id))}
+        onConfirm={() => void confirmTrashBookmark()}
+      />
     </div>
   );
 }

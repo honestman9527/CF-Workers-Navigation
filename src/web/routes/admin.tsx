@@ -8,7 +8,7 @@ export const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
   beforeLoad: requireAuth,
-  component: lazyRouteComponent(() => import('@nav/features/admin/AdminPage'), 'AdminPage'),
+  component: lazyRouteComponent(() => import('@/features/admin/AdminPage'), 'AdminPage'),
   pendingComponent: AdminPending,
 });
 

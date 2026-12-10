@@ -2,7 +2,6 @@
 @import 'shadcn/tailwind.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
-@custom-variant light (&:where(.light, .light *));
 @custom-variant hover-capable (@media (hover: hover));
 
 :root {
@@ -21,39 +20,30 @@
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #475569;
-  --accent: rgb(79 70 229 / 0.1);
+  --accent: color-mix(in oklab, var(--primary) 10%, transparent);
   --accent-foreground: #0f172a;
   --destructive: #dc2626;
   --border: rgb(148 163 184 / 0.24);
   --border-strong: rgb(148 163 184 / 0.42);
   --input: rgb(148 163 184 / 0.28);
-  --ring: #4f46e5;
+  --ring: var(--primary);
   --sidebar: rgb(255 255 255 / 0.84);
   --sidebar-foreground: #0f172a;
-  --sidebar-accent: rgb(79 70 229 / 0.1);
+  --sidebar-accent: color-mix(in oklab, var(--primary) 10%, transparent);
   --sidebar-accent-foreground: #0f172a;
   --sidebar-border: rgb(148 163 184 / 0.24);
-  --sidebar-ring: #4f46e5;
+  --sidebar-ring: var(--primary);
   --safe-t: env(safe-area-inset-top, 0px);
-  --radius: 0.75rem;
   --radius-md: 0.625rem;
-  --focus-ring: rgb(79 70 229 / 0.45);
+  --focus-ring: color-mix(in oklab, var(--primary) 45%, transparent);
   --surface-blur: 16px;
   --bg-blur: 12px;
   --bg-overlay-rgb: 248 250 252;
   --bg-overlay-opacity: 0.72;
-  --bg-overlay: rgb(var(--bg-overlay-rgb) / var(--bg-overlay-opacity, 0.72));
   --scrollbar-thumb: rgb(71 85 105 / 0.65);
   --scrollbar-thumb-hover: rgb(51 65 85 / 0.82);
   --scrollbar-track: transparent;
   --shadow-soft-value: 0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -8px rgb(15 23 42 / 0.08);
-
-  &:has(> head > meta[name='color-scheme'][content='dark']) {
-    color-scheme: dark;
-  }
-  &:has(> head > meta[name='color-scheme'][content='light']) {
-    color-scheme: light;
-  }
 }
 
 .light {
@@ -75,22 +65,21 @@
   --secondary-foreground: #f8fafc;
   --muted: #111827;
   --muted-foreground: #94a3b8;
-  --accent: rgb(129 140 248 / 0.16);
+  --accent: color-mix(in oklab, var(--primary) 16%, transparent);
   --accent-foreground: #f8fafc;
   --destructive: #f87171;
   --border: rgb(148 163 184 / 0.14);
   --border-strong: rgb(148 163 184 / 0.28);
   --input: rgb(148 163 184 / 0.2);
-  --ring: #818cf8;
+  --ring: var(--primary);
   --sidebar: rgb(17 24 39 / 0.78);
   --sidebar-foreground: #f8fafc;
-  --sidebar-accent: rgb(129 140 248 / 0.16);
+  --sidebar-accent: color-mix(in oklab, var(--primary) 16%, transparent);
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: rgb(148 163 184 / 0.14);
-  --sidebar-ring: #818cf8;
-  --focus-ring: rgb(129 140 248 / 0.58);
+  --sidebar-ring: var(--primary);
+  --focus-ring: color-mix(in oklab, var(--primary) 58%, transparent);
   --bg-overlay-rgb: 11 15 25;
-  --bg-overlay: rgb(var(--bg-overlay-rgb) / var(--bg-overlay-opacity, 0.72));
   --scrollbar-thumb: rgb(148 163 184 / 0.52);
   --scrollbar-thumb-hover: rgb(203 213 225 / 0.72);
   --scrollbar-track: transparent;
@@ -112,29 +101,12 @@
   }
 }
 
-/* 4 套主题主色（Light） */
-:root[data-palette='indigo'],
-.light[data-palette='indigo'] {
-  --primary: #4f46e5;
-  --primary-hover: #4338ca;
-  --primary-foreground: #ffffff;
-  --accent: rgb(79 70 229 / 0.1);
-  --ring: #4f46e5;
-  --focus-ring: rgb(79 70 229 / 0.45);
-  --sidebar-accent: rgb(79 70 229 / 0.1);
-  --sidebar-ring: #4f46e5;
-}
-
+/* 主题主色覆盖（indigo 为默认基态，其余预设与自定义均由 --primary 经 color-mix(in oklab, ...) 自动派生强调/焦点色） */
 :root[data-palette='emerald'],
 .light[data-palette='emerald'] {
   --primary: #059669;
   --primary-hover: #047857;
   --primary-foreground: #ffffff;
-  --accent: rgb(5 150 105 / 0.1);
-  --ring: #059669;
-  --focus-ring: rgb(5 150 105 / 0.45);
-  --sidebar-accent: rgb(5 150 105 / 0.1);
-  --sidebar-ring: #059669;
 }
 
 :root[data-palette='amber'],
@@ -142,11 +114,6 @@
   --primary: #d97706;
   --primary-hover: #b45309;
   --primary-foreground: #ffffff;
-  --accent: rgb(217 119 6 / 0.11);
-  --ring: #d97706;
-  --focus-ring: rgb(217 119 6 / 0.45);
-  --sidebar-accent: rgb(217 119 6 / 0.11);
-  --sidebar-ring: #d97706;
 }
 
 :root[data-palette='rose'],
@@ -154,56 +121,24 @@
   --primary: #e11d48;
   --primary-hover: #be123c;
   --primary-foreground: #ffffff;
-  --accent: rgb(225 29 72 / 0.1);
-  --ring: #e11d48;
-  --focus-ring: rgb(225 29 72 / 0.45);
-  --sidebar-accent: rgb(225 29 72 / 0.1);
-  --sidebar-ring: #e11d48;
-}
-
-/* 4 套主题主色（Dark） */
-.dark[data-palette='indigo'] {
-  --primary: #818cf8;
-  --primary-hover: #6366f1;
-  --primary-foreground: #0b0f19;
-  --accent: rgb(129 140 248 / 0.16);
-  --ring: #818cf8;
-  --focus-ring: rgb(129 140 248 / 0.58);
-  --sidebar-accent: rgb(129 140 248 / 0.16);
-  --sidebar-ring: #818cf8;
 }
 
 .dark[data-palette='emerald'] {
   --primary: #34d399;
   --primary-hover: #10b981;
   --primary-foreground: #0b0f19;
-  --accent: rgb(52 211 153 / 0.16);
-  --ring: #34d399;
-  --focus-ring: rgb(52 211 153 / 0.58);
-  --sidebar-accent: rgb(52 211 153 / 0.16);
-  --sidebar-ring: #34d399;
 }
 
 .dark[data-palette='amber'] {
   --primary: #fbbf24;
   --primary-hover: #f59e0b;
   --primary-foreground: #0b0f19;
-  --accent: rgb(251 191 36 / 0.16);
-  --ring: #fbbf24;
-  --focus-ring: rgb(251 191 36 / 0.58);
-  --sidebar-accent: rgb(251 191 36 / 0.16);
-  --sidebar-ring: #fbbf24;
 }
 
 .dark[data-palette='rose'] {
   --primary: #fb7185;
   --primary-hover: #f43f5e;
   --primary-foreground: #0b0f19;
-  --accent: rgb(251 113 133 / 0.16);
-  --ring: #fb7185;
-  --focus-ring: rgb(251 113 133 / 0.58);
-  --sidebar-accent: rgb(251 113 133 / 0.16);
-  --sidebar-ring: #fb7185;
 }
 
 /* 自定义主题主色（由内联脚本与 useAppearance 按 WCAG 亮度派生高对比度 Token） */
@@ -212,22 +147,12 @@
   --primary: var(--custom-primary, #0284c7);
   --primary-hover: var(--custom-primary-hover, #0369a1);
   --primary-foreground: var(--custom-primary-fg, #ffffff);
-  --accent: color-mix(in oklab, var(--primary) 10%, transparent);
-  --ring: var(--primary);
-  --focus-ring: color-mix(in oklab, var(--primary) 45%, transparent);
-  --sidebar-accent: color-mix(in oklab, var(--primary) 10%, transparent);
-  --sidebar-ring: var(--primary);
 }
 
 .dark[data-palette='custom'] {
   --primary: var(--custom-primary-dark, #38bdf8);
   --primary-hover: var(--custom-primary-dark-hover, #0ea5e9);
   --primary-foreground: var(--custom-primary-dark-fg, #0b0f19);
-  --accent: color-mix(in oklab, var(--primary) 16%, transparent);
-  --ring: var(--primary);
-  --focus-ring: color-mix(in oklab, var(--primary) 58%, transparent);
-  --sidebar-accent: color-mix(in oklab, var(--primary) 16%, transparent);
-  --sidebar-ring: var(--primary);
 }
 
 @theme inline {
@@ -271,7 +196,6 @@
   .admin-surface {
     font-family: var(--font-front);
     --font-display: var(--font-front);
-    --radius: 0.75rem;
   }
 
   * {
@@ -747,12 +671,6 @@
       scale: 1.07;
     }
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .star-pop {
-      animation: star-pop 0.36s ease-out;
-      animation-timing-function: linear(0, 0.45 15%, 1.08 35%, 0.97 55%, 1.01 75%, 1);
-    }
-  }
   .skip-link {
     @apply sr-only rounded-xl border border-border bg-popover px-4 py-2.5 text-sm font-semibold text-popover-foreground shadow-lg focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60;
   }
@@ -1084,21 +1002,6 @@
   from {
     opacity: 0;
     translate: 0 10px;
-  }
-}
-
-@keyframes star-pop {
-  0% {
-    scale: 0.72;
-    rotate: -18deg;
-  }
-  60% {
-    scale: 1.24;
-    rotate: 8deg;
-  }
-  100% {
-    scale: 1;
-    rotate: 0deg;
   }
 }
 

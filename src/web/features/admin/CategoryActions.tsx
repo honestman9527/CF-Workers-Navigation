@@ -21,7 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { CategoryMovePicker } from '@nav/features/categories/CategoryMovePicker';
+import { CategoryMovePicker } from '@/features/categories/CategoryMovePicker';
 
 export function CategoryActions({
   category,

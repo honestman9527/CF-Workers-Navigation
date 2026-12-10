@@ -3,7 +3,7 @@ import type { Settings } from '@shared/api/types';
 import { atom, useAtomValue, useSetAtom } from 'jotai';
 import { useCallback, useEffect } from 'react';
 
-import { api } from '@nav/api/client';
+import { api } from '@/api/client';
 
 export type VisibilityDefaults = Pick<
   Settings,

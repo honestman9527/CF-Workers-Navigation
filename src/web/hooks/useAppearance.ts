@@ -7,8 +7,8 @@ import {
   normalizeHexColor,
   type Palette,
 } from '@shared';
-import { useAtomValue, useSetAtom } from 'jotai';
-import { useCallback, useEffect } from 'react';
+import { atom, useAtomValue, useSetAtom } from 'jotai';
+import { useCallback, useEffect, useId, useLayoutEffect } from 'react';
 
 import {
   bgBlurAtom,
@@ -17,7 +17,19 @@ import {
   frontSidebarOpenAtom,
   paletteAtom,
   viewDensityAtom,
-} from '@nav/features/settings/store';
+} from '@/features/settings/store';
+
+export type AppearancePreview = {
+  palette: Palette;
+  customPaletteColor: string;
+  bgOverlayOpacity: number;
+  bgBlur: number;
+};
+
+/** 设置页实时预览的未保存外观覆盖；为 null 时跟随持久化原子。 */
+export const appearancePreviewAtom = atom<AppearancePreview | null>(null);
+
+let activeAppearanceSyncOwner: string | null = null;
 
 const CUSTOM_CSS_VARS = [
   '--custom-primary',
@@ -61,9 +73,43 @@ export function previewAppearance({
   }
 }
 
+/** 自去重单例外观同步 Hook：仅首个挂载者写入根元素样式，优先应用设置页预览态。 */
+export function useAppearanceEffect() {
+  const ownerId = useId();
+  const palette = useAtomValue(paletteAtom);
+  const customPaletteColor = useAtomValue(customPaletteColorAtom);
+  const bgOverlayOpacity = useAtomValue(bgOverlayOpacityAtom);
+  const bgBlur = useAtomValue(bgBlurAtom);
+  const preview = useAtomValue(appearancePreviewAtom);
+
+  const effectivePalette = preview?.palette ?? palette;
+  const effectiveCustomColor = preview?.customPaletteColor ?? customPaletteColor;
+  const effectiveOverlay = preview?.bgOverlayOpacity ?? bgOverlayOpacity;
+  const effectiveBlur = preview?.bgBlur ?? bgBlur ?? DEFAULT_BG_BLUR;
+
+  useLayoutEffect(() => {
+    if (activeAppearanceSyncOwner !== null && activeAppearanceSyncOwner !== ownerId) return;
+    activeAppearanceSyncOwner = ownerId;
+    previewAppearance({
+      palette: effectivePalette,
+      customPaletteColor: effectiveCustomColor,
+      bgOverlayOpacity: effectiveOverlay,
+      bgBlur: effectiveBlur,
+    });
+  }, [ownerId, effectivePalette, effectiveCustomColor, effectiveOverlay, effectiveBlur]);
+
+  useEffect(() => {
+    return () => {
+      if (activeAppearanceSyncOwner === ownerId) {
+        activeAppearanceSyncOwner = null;
+      }
+    };
+  }, [ownerId]);
+}
+
 /**
  * 外观偏好（主题色、自定义配色、视图密度、壁纸遮罩与模糊度、前台桌面侧栏折叠态）：
- * 与 useTheme 解耦，避免影响仅关注明暗模式的现有测试与调用方。
+ * 纯状态读写，不触发 DOM 覆写，避免多实例重挂干扰设置页实时预览。
  */
 export function useAppearance() {
   const palette = useAtomValue(paletteAtom);
@@ -99,19 +145,6 @@ export function useAppearance() {
     },
     [setRawBgBlur],
   );
-
-  useEffect(() => {
-    previewAppearance({
-      palette,
-      customPaletteColor,
-      bgOverlayOpacity,
-      bgBlur: bgBlur ?? DEFAULT_BG_BLUR,
-    });
-  }, [palette, customPaletteColor, bgOverlayOpacity, bgBlur]);
-
-  useEffect(() => {
-    document.documentElement.dataset.frontSidebar = frontSidebarOpen ? 'expanded' : 'collapsed';
-  }, [frontSidebarOpen]);
 
   return {
     palette,

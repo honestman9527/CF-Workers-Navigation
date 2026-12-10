@@ -31,7 +31,7 @@ import {
 import { atom } from 'jotai';
 import { atomWithStorage } from 'jotai/utils';
 
-import { ApiError, api } from '@nav/api/client';
+import { ApiError, api } from '@/api/client';
 
 /** 旧主题存储 key：首次以新 key 写入时迁移，随后清理。 */
 const LEGACY_THEME_STORAGE_KEY = 'nav-theme';
@@ -230,9 +230,10 @@ export const loadSettingsAtom = atom(
   null,
   (get, set, options?: { force?: boolean; onUnauthorized?: () => void }) => {
     const pending = get(settingsRequestAtom);
-    if (pending) return pending;
+    if (pending && !options?.force) return pending;
     if (get(settingsLoadedAtom) && !options?.force) return;
-    const version = get(settingsVersionAtom);
+    const version = options?.force ? get(settingsVersionAtom) + 1 : get(settingsVersionAtom);
+    if (options?.force) set(settingsVersionAtom, version);
     set(settingsErrorAtom, null);
     const request = Promise.resolve()
       .then(() => api.getPublicSettings())
@@ -248,7 +249,9 @@ export const loadSettingsAtom = atom(
         set(settingsErrorAtom, caught instanceof Error ? caught.message : '加载设置失败');
         if (caught instanceof ApiError && caught.status === 401) options?.onUnauthorized?.();
       })
-      .finally(() => set(settingsRequestAtom, null));
+      .finally(() => {
+        if (get(settingsRequestAtom) === request) set(settingsRequestAtom, null);
+      });
     set(settingsRequestAtom, request);
     return request;
   },
@@ -265,6 +268,7 @@ export const settingsStateAtom = atom((get) => ({
 /** 写入服务端确认的设置，使已挂载的前台同步更新。 */
 export const updateSettingsCacheAtom = atom(null, (get, set, settings: PublicSettings) => {
   set(settingsVersionAtom, get(settingsVersionAtom) + 1);
+  set(settingsRequestAtom, null);
   const { searchEngines, defaultEngineId, backgroundImageUrl, backgroundImageEnabled } = settings;
   set(settingsDataAtom, {
     searchEngines,

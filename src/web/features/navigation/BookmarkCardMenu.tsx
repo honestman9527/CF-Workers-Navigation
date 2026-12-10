@@ -4,10 +4,10 @@ import { Menu } from '@base-ui/react/menu';
 import { CopyPlus, Ellipsis, Pencil, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { BookmarkCopyPicker } from '@/features/categories/BookmarkCopyPicker';
 import { cn } from '@/lib/utils';
 
 import { FrontButton } from './controls';
-import { FrontBookmarkCopyPicker } from './FrontBookmarkCopyPicker';
 
 const menuItemClass =
   'flex min-h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-sm outline-none transition-colors pointer-coarse:min-h-11 data-highlighted:bg-accent data-highlighted:text-foreground data-disabled:pointer-events-none data-disabled:opacity-45';
@@ -130,7 +130,7 @@ export function BookmarkCardMenu({
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
-      <FrontBookmarkCopyPicker
+      <BookmarkCopyPicker
         bookmark={bookmark}
         categories={categories}
         disabled={disabled}

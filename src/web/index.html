@@ -57,8 +57,6 @@
           const blur = Number.isFinite(parsedBlur)
             ? Math.round(Math.min(32, Math.max(0, parsedBlur)))
             : 12;
-          const storedSidebar = localStorage.getItem('nav-front-sidebar-open');
-          const frontSidebar = storedSidebar === 'false' ? 'collapsed' : 'expanded';
           const root = document.documentElement;
           const colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
           if (colorSchemeMeta) {
@@ -130,7 +128,6 @@
             );
             root.style.setProperty('--custom-primary-dark-fg', fg(darkPrimary));
           }
-          root.dataset.frontSidebar = frontSidebar;
           root.style.setProperty('--bg-overlay-opacity', String(opacity));
           root.style.setProperty('--bg-blur', blur + 'px');
           const favicon = document.getElementById('site-favicon');

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
+import { api } from '@/api/client';
 
 afterEach(() => vi.unstubAllGlobals());
 

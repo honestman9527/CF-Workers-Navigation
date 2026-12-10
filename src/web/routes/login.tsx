@@ -1,7 +1,7 @@
 import { createRoute, useRouter } from '@tanstack/react-router';
 
-import { parseLoginSearch } from '@nav/features/auth/redirect';
-import { LoginPage } from '@nav/pages/LoginPage';
+import { parseLoginSearch } from '@/features/auth/redirect';
+import { LoginPage } from '@/pages/LoginPage';
 
 import { rootRoute } from './__root';
 import { redirectIfAuthed } from './guards';

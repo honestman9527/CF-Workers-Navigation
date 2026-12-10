@@ -3,12 +3,7 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": [
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/coverage/**",
-    "worker-configuration.d.ts"
-  ],
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**"],
   "overrides": [
     {
       "files": ["src/shared/**/*.ts"],
@@ -59,7 +54,23 @@
       }
     },
     {
-      "files": ["src/web/features/navigation/**/*.{ts,tsx}", "src/web/features/bookmarks/use*.ts"],
+      "files": ["src/web/features/navigation/**/*.{ts,tsx}"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "(^|/)worker(/|$)|(^|/)(features/admin|admin)(/|$)",
+                "message": "前台模块不得依赖 Worker 或后台页面模块。"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/web/features/bookmarks/use*.ts"],
       "rules": {
         "no-restricted-imports": [
           "error",
@@ -67,7 +78,7 @@
             "patterns": [
               {
                 "regex": "(^|/)worker(/|$)|(^|/)(features/admin|admin|components/ui)(/|$)",
-                "message": "前台和共享书签逻辑不得依赖 Worker 或后台呈现。"
+                "message": "共享书签 Hook 不得依赖 Worker、后台或 UI 呈现组件。"
               }
             ]
           }

@@ -1,13 +1,13 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { Check, ChevronDown, LockKeyhole, Search } from 'lucide-react';
 
-import { cn } from '@/lib/utils';
 import {
   matchOption,
   optionLabel,
   type SelectOption,
   type SearchSelectProps,
-} from '@nav/features/selection/options';
+} from '@/features/selection/options';
+import { cn } from '@/lib/utils';
 
 import { Button } from './button';
 import { Input } from './input';

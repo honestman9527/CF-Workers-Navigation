@@ -1,11 +1,4 @@
-import {
-  ADMIN_SIDEBAR_STORAGE_KEY,
-  DEFAULT_ADMIN_SIDEBAR_OPEN,
-  deriveCustomPaletteTokens,
-  PALETTE_OPTIONS,
-  parseSidebarOpen,
-  type Theme,
-} from '@shared';
+import { ADMIN_SIDEBAR_STORAGE_KEY, DEFAULT_ADMIN_SIDEBAR_OPEN, parseSidebarOpen } from '@shared';
 import { Link, Outlet, useLocation } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
@@ -14,7 +7,6 @@ import {
   Globe,
   LayoutDashboard,
   LogOut,
-  Palette as PaletteIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -32,14 +24,6 @@ import {
 } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -52,16 +36,14 @@ import {
   SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
-import { Toaster } from '@/components/ui/toast';
+import { pushToast } from '@/components/ui/toast';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { BrandIcon } from '@/features/layout/BrandIcon';
+import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
+import { useAppearance, useAppearanceEffect } from '@/hooks/useAppearance';
+import { useTheme, useThemeEffect } from '@/hooks/useTheme';
 import { cn } from '@/lib/utils';
-import { runViewTransition } from '@/lib/viewTransition';
-import { pushToast } from '@nav/components/Toast';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { BrandIcon } from '@nav/features/layout/BrandIcon';
-import { PaletteMenuOptions, ThemeMenuOptions } from '@nav/features/settings/ThemeMenuOptions';
-import { useAppearance } from '@nav/hooks/useAppearance';
-import { useTheme } from '@nav/hooks/useTheme';
 
 const NAV: Array<{
   to:
@@ -126,28 +108,7 @@ function AdminSidebarContent({
   const { open, isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const { theme, resolvedTheme, setTheme } = themeSettings;
   const { palette, setPalette, customPaletteColor, setCustomPaletteColor } = appearance;
-  const appearanceTriggerRef = useRef<HTMLButtonElement>(null);
-  const handleThemeChange = (next: Theme) => {
-    runViewTransition(() => setTheme(next), {
-      kind: 'ripple',
-      origin: appearanceTriggerRef.current,
-    });
-  };
   const collapsed = !isMobile && !open;
-  const isDark = resolvedTheme === 'dark';
-  const currentPaletteLabel =
-    palette === 'custom' ? '自定义' : PALETTE_OPTIONS.find((item) => item.id === palette)?.label;
-  const activeColorHex = (() => {
-    if (palette === 'custom') {
-      const tokens = deriveCustomPaletteTokens(customPaletteColor);
-      return isDark ? tokens.darkPrimary : tokens.lightPrimary;
-    }
-    const opt = PALETTE_OPTIONS.find((item) => item.id === palette) ?? PALETTE_OPTIONS[0];
-    return isDark ? opt.dark : opt.light;
-  })();
-  const appearanceTooltip = currentPaletteLabel
-    ? `外观与主题 · ${currentPaletteLabel}`
-    : '外观与主题';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col justify-between">
@@ -252,72 +213,22 @@ function AdminSidebarContent({
       <SidebarFooter className={cn('w-full', collapsed ? 'px-2 pt-0 pb-4' : 'px-4 pt-0 pb-5')}>
         {collapsed ? (
           <div className="flex w-full flex-col items-center gap-1.5 border-t border-border/70 pt-2.5">
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          ref={appearanceTriggerRef}
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          aria-label="外观与主题设置"
-                          className="size-11 rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground"
-                        />
-                      }
-                    />
-                  }
-                >
-                  <PaletteIcon aria-hidden="true" className="size-4" />
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={10}>
-                  {appearanceTooltip}
-                </TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent
-                side="right"
-                align="end"
-                sideOffset={10}
-                className="w-64 rounded-2xl p-2.5 shadow-2xl"
-              >
-                <DropdownMenuGroup>
-                  <div className="flex items-center justify-between px-1 pb-1.5">
-                    <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
-                      主题
-                    </DropdownMenuLabel>
-                    <span className="text-[11px] text-muted-foreground">
-                      {isDark ? '深色生效' : '浅色生效'}
-                    </span>
-                  </div>
-                  <ThemeMenuOptions theme={theme} onThemeChange={handleThemeChange} />
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator className="my-2.5" />
-                <DropdownMenuGroup>
-                  <div className="flex items-center justify-between px-1 pb-1.5">
-                    <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
-                      主题色
-                    </DropdownMenuLabel>
-                    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground uppercase">
-                      <span
-                        aria-hidden="true"
-                        className="size-2 rounded-full ring-1 ring-black/10 forced-color-adjust-none dark:ring-white/15"
-                        style={{ backgroundColor: activeColorHex }}
-                      />
-                      {activeColorHex}
-                    </span>
-                  </div>
-                  <PaletteMenuOptions
-                    palette={palette}
-                    resolvedTheme={resolvedTheme}
-                    customPaletteColor={customPaletteColor}
-                    onPaletteChange={setPalette}
-                    onCustomColorChange={setCustomPaletteColor}
-                  />
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <AppearancePopover
+              theme={theme}
+              resolvedTheme={resolvedTheme}
+              setTheme={setTheme}
+              palette={palette}
+              setPalette={setPalette}
+              customPaletteColor={customPaletteColor}
+              setCustomPaletteColor={setCustomPaletteColor}
+              side="right"
+              align="end"
+              sideOffset={10}
+              showTooltip
+              tooltipSide="right"
+              tooltipOffset={10}
+              triggerClassName="size-11"
+            />
 
             <Tooltip>
               <TooltipTrigger
@@ -371,72 +282,22 @@ function AdminSidebarContent({
             </Link>
 
             <div className="flex items-center gap-0.5">
-              <DropdownMenu>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            ref={appearanceTriggerRef}
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="外观与主题设置"
-                            className="size-9 min-h-9 rounded-xl text-muted-foreground hover:bg-secondary hover:text-foreground pointer-coarse:size-11"
-                          />
-                        }
-                      />
-                    }
-                  >
-                    <PaletteIcon aria-hidden="true" className="size-4" />
-                  </TooltipTrigger>
-                  <TooltipContent side="top" sideOffset={8}>
-                    {appearanceTooltip}
-                  </TooltipContent>
-                </Tooltip>
-                <DropdownMenuContent
-                  side="top"
-                  align="end"
-                  sideOffset={8}
-                  className="w-64 rounded-2xl p-2.5 shadow-2xl"
-                >
-                  <DropdownMenuGroup>
-                    <div className="flex items-center justify-between px-1 pb-1.5">
-                      <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
-                        主题
-                      </DropdownMenuLabel>
-                      <span className="text-[11px] text-muted-foreground">
-                        {isDark ? '深色生效' : '浅色生效'}
-                      </span>
-                    </div>
-                    <ThemeMenuOptions theme={theme} onThemeChange={handleThemeChange} />
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator className="my-2.5" />
-                  <DropdownMenuGroup>
-                    <div className="flex items-center justify-between px-1 pb-1.5">
-                      <DropdownMenuLabel className="p-0 text-xs font-semibold text-muted-foreground">
-                        主题色
-                      </DropdownMenuLabel>
-                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground uppercase">
-                        <span
-                          aria-hidden="true"
-                          className="size-2 rounded-full ring-1 ring-black/10 forced-color-adjust-none dark:ring-white/15"
-                          style={{ backgroundColor: activeColorHex }}
-                        />
-                        {activeColorHex}
-                      </span>
-                    </div>
-                    <PaletteMenuOptions
-                      palette={palette}
-                      resolvedTheme={resolvedTheme}
-                      customPaletteColor={customPaletteColor}
-                      onPaletteChange={setPalette}
-                      onCustomColorChange={setCustomPaletteColor}
-                    />
-                  </DropdownMenuGroup>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <AppearancePopover
+                theme={theme}
+                resolvedTheme={resolvedTheme}
+                setTheme={setTheme}
+                palette={palette}
+                setPalette={setPalette}
+                customPaletteColor={customPaletteColor}
+                setCustomPaletteColor={setCustomPaletteColor}
+                side="top"
+                align="end"
+                sideOffset={8}
+                showTooltip
+                tooltipSide="top"
+                tooltipOffset={8}
+                triggerClassName="size-9 min-h-9 pointer-coarse:size-11"
+              />
 
               <Tooltip>
                 <TooltipTrigger
@@ -482,6 +343,8 @@ function AdminMobileSidebarTrigger() {
 
 /** 管理后台布局：桌面侧栏与前台统一支持 264px 展开态与 72px 紧凑图标栏，移动端为抽屉。 */
 export function AdminPage() {
+  useThemeEffect();
+  useAppearanceEffect();
   const auth = useAuthContext();
   const themeSettings = useTheme();
   const appearance = useAppearance();
@@ -592,7 +455,6 @@ export function AdminPage() {
             <Outlet />
           </div>
         </SidebarInset>
-        <Toaster />
       </SidebarProvider>
     </TooltipProvider>
   );

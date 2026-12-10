@@ -2,10 +2,10 @@ import { Popover } from '@base-ui/react/popover';
 import { Check, ChevronDown, ChevronRight, LockKeyhole, Search } from 'lucide-react';
 import { useRef } from 'react';
 
+import { optionLabel, type SearchSelectProps } from '@/features/selection/options';
+import { useCategorySelect } from '@/features/selection/useCategorySelect';
 import { isComposingKey } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
-import { optionLabel, type SearchSelectProps } from '@nav/features/selection/options';
-import { useCategorySelect } from '@nav/features/selection/useCategorySelect';
 
 import { Button } from './button';
 import { Input } from './input';
@@ -79,9 +79,7 @@ export function CategorySelect(props: SearchSelectProps) {
               {tree.rows.map((option) => (
                 <div
                   key={option.value}
-                  {...tree.itemProps(option)}
-                  title={optionLabel(option)}
-                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 text-sm outline-none hover:bg-accent focus:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
+                  className="flex min-h-11 items-center gap-1 rounded-md text-sm"
                   style={{ paddingLeft: 4 + Math.min(option.depth ?? 0, 1) * 16 }}
                 >
                   {tree.hasChildren(option) ? (
@@ -90,13 +88,7 @@ export function CategorySelect(props: SearchSelectProps) {
                       tabIndex={-1}
                       aria-label={`${tree.isExpanded(option) ? '收起' : '展开'} ${option.label}`}
                       disabled={tree.searching}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
-                      }}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        tree.toggle(option);
-                      }}
+                      onClick={() => tree.toggle(option)}
                       className="grid min-h-11 w-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted disabled:cursor-default"
                     >
                       <ChevronRight
@@ -107,37 +99,43 @@ export function CategorySelect(props: SearchSelectProps) {
                   ) : (
                     <span aria-hidden="true" className="w-11 shrink-0" />
                   )}
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate">{option.label}</span>
-                      {option.private ? (
-                        <LockKeyhole
-                          aria-label="仅登录可见"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
+                  <div
+                    {...tree.itemProps(option)}
+                    title={optionLabel(option)}
+                    className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 pr-2 outline-none hover:bg-accent focus:bg-accent focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span className="truncate">{option.label}</span>
+                        {option.private ? (
+                          <LockKeyhole
+                            aria-label="仅登录可见"
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                          />
+                        ) : null}
+                      </span>
+                      {option.depth ? (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          {option.path}
+                        </span>
                       ) : null}
                     </span>
-                    {option.depth ? (
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {option.path}
+                    {option.hint ? (
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                        {option.hint}
                       </span>
                     ) : null}
-                  </span>
-                  {option.hint ? (
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {option.hint}
-                    </span>
-                  ) : null}
-                  {option.depth !== undefined ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {option.depth + 1} 级
-                    </span>
-                  ) : null}
-                  <span className="grid size-4 shrink-0 place-items-center">
-                    {value === option.value ? (
-                      <Check aria-hidden="true" className="size-4" />
+                    {option.depth !== undefined ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {option.depth + 1} 级
+                      </span>
                     ) : null}
-                  </span>
+                    <span className="grid size-4 shrink-0 place-items-center">
+                      {value === option.value ? (
+                        <Check aria-hidden="true" className="size-4" />
+                      ) : null}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>

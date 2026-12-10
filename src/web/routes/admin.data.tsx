@@ -6,5 +6,5 @@ import { adminRoute } from './admin';
 export const adminDataRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: '/data',
-  component: lazyRouteComponent(() => import('@nav/features/admin/TransferTab'), 'TransferTab'),
+  component: lazyRouteComponent(() => import('@/features/admin/TransferTab'), 'TransferTab'),
 });

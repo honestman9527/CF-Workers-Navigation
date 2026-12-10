@@ -1,13 +1,13 @@
 import type { Palette, ResolvedTheme, Theme } from '@shared';
 
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 
 import { Dialog } from '@base-ui/react/dialog';
 import { LayoutDashboard, LogIn, LogOut, X } from 'lucide-react';
 
-import { BrandIcon } from '@nav/features/layout/BrandIcon';
+import { BrandIcon } from '@/features/layout/BrandIcon';
+import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
 
-import { AppearancePopover } from './AppearancePopover';
 import { CategoryNavTree } from './CategoryNavTree';
 import { FrontButton } from './controls';
 
@@ -20,7 +20,6 @@ export function FrontCategoryDrawer({
   activeRoot,
   defaultRootSlug,
   selectedCategory,
-  searching,
   onSelectCategory,
   theme,
   resolvedTheme,
@@ -42,7 +41,6 @@ export function FrontCategoryDrawer({
   activeRoot?: string;
   defaultRootSlug?: string;
   selectedCategory?: string;
-  searching: boolean;
   onSelectCategory: (slug?: string) => void;
   theme: Theme;
   resolvedTheme?: ResolvedTheme;
@@ -92,7 +90,6 @@ export function FrontCategoryDrawer({
               activeRoot={activeRoot}
               defaultRootSlug={defaultRootSlug}
               selectedCategory={selectedCategory}
-              searching={searching}
               onSelectCategory={(slug) => {
                 onSelectCategory(slug);
                 onOpenChange(false);

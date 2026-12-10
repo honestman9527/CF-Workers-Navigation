@@ -6,13 +6,13 @@ import { act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
+import { api } from '@/api/client';
 import {
   clearVisibilityDefaultsCacheAtom,
   useVisibilityDefaults,
-} from '@nav/features/visibility/useVisibilityDefaults';
+} from '@/features/visibility/useVisibilityDefaults';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getSettings: vi.fn() },
 }));
 

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { NavigationSearch } from '@nav/features/navigation/search';
+import type { NavigationSearch } from '@/features/navigation/search';
 // @vitest-environment jsdom
 import type { Bookmark, Category } from '@shared/api/types';
 
@@ -15,8 +15,9 @@ import { Provider, createStore } from 'jotai';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { NavigationPage } from '@nav/features/navigation/NavigationPage';
+import { api } from '@/api/client';
+import { Toaster } from '@/components/ui/toast';
+import { NavigationPage } from '@/features/navigation/NavigationPage';
 import {
   bgBlurAtom,
   bgOverlayOpacityAtom,
@@ -24,7 +25,7 @@ import {
   frontSidebarOpenAtom,
   paletteAtom,
   viewDensityAtom,
-} from '@nav/features/settings/store';
+} from '@/features/settings/store';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
@@ -49,18 +50,19 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
-vi.mock('@nav/features/layout/BrandIcon', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
+vi.mock('@/features/layout/BrandIcon', () => ({
   BrandIcon: () => <span data-testid="brand-icon" />,
 }));
-vi.mock('@nav/hooks/useTheme', () => ({
+vi.mock('@/hooks/useTheme', () => ({
   useTheme: () => ({
     theme: themeState.theme,
     resolvedTheme: themeState.theme === 'dark' ? 'dark' : 'light',
     setTheme: themeState.setTheme,
   }),
+  useThemeEffect: () => {},
 }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: {
     getBookmarks: vi.fn(),
     searchBookmarks: vi.fn(),
@@ -131,6 +133,7 @@ function Host({
   return (
     <Provider store={store}>
       <NavigationPage />
+      <Toaster />
     </Provider>
   );
 }
@@ -367,7 +370,7 @@ it('管理员可通过卡片复制到分类，禁选当前分类并显示继承�
   )!;
   await click(buttonWithText(reopenedPopup, '复制到「常用」'));
   expect(api.copyBookmark).toHaveBeenCalledWith(1, 10);
-  expect(app.container.textContent).toContain('已复制到「常用」');
+  expect(document.body.textContent).toContain('已复制到「常用」');
 });
 
 it('管理员可通过卡片菜单编辑或移入回收站，删除确认后刷新列表', async () => {
@@ -403,7 +406,7 @@ it('管理员可通过卡片菜单编辑或移入回收站，删除确认后刷�
   )!;
   await click(confirmButton);
   expect(api.deleteBookmark).toHaveBeenCalledWith(1);
-  expect(app.container.textContent).toContain('已移入回收站，可在后台恢复');
+  expect(document.body.textContent).toContain('已移入回收站，可在后台恢复');
 });
 
 it('移动端抽屉完整保留两级分类树折叠/展开、计数与选择跳转，底部使用统一单行工具栏', async () => {
@@ -484,23 +487,25 @@ it('统一主题与主题色菜单精简去除重复项并应用到根节点，�
 
   const trigger = app.container.querySelector<HTMLButtonElement>('[aria-label="外观与主题设置"]')!;
   await click(trigger);
-  const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="外观与主题设置"]')!;
-  expect(menu).not.toBeNull();
-  expect(menu.querySelector('#front-bg-overlay-opacity')).toBeNull();
-  expect(menu.querySelector('[aria-label="视图密度"]')).toBeNull();
+  const popover = document.querySelector<HTMLElement>(
+    '[data-slot="popover-content"][aria-label="外观与主题设置"]',
+  )!;
+  expect(popover).not.toBeNull();
+  expect(popover.querySelector('#front-bg-overlay-opacity')).toBeNull();
+  expect(popover.querySelector('[aria-label="视图密度"]')).toBeNull();
 
-  const darkRadio = [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((el) =>
+  const darkRadio = [...popover.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) =>
     el.textContent?.includes('暗色'),
   )!;
   await click(darkRadio);
   expect(themeState.setTheme).toHaveBeenCalledWith('dark');
 
   if (trigger.getAttribute('aria-expanded') !== 'true') await click(trigger);
-  const activeMenu = document.querySelector<HTMLElement>(
-    '[role="menu"][aria-label="外观与主题设置"]',
+  const activePopover = document.querySelector<HTMLElement>(
+    '[data-slot="popover-content"][aria-label="外观与主题设置"]',
   )!;
-  const amberRadio = [...activeMenu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(
-    (el) => el.textContent?.includes('暖珀微光'),
+  const amberRadio = [...activePopover.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) =>
+    el.textContent?.includes('暖珀微光'),
   )!;
   await click(amberRadio);
   expect(document.documentElement.dataset.palette).toBe('amber');
@@ -514,7 +519,6 @@ it('桌面侧边栏折叠时将 Logo 与展开按钮合二为一，保留焦点�
 
   const sidebar = app.container.querySelector<HTMLElement>('#front-sidebar')!;
   expect(sidebar.dataset.state).toBe('expanded');
-  expect(document.documentElement.dataset.frontSidebar).toBe('expanded');
 
   // 展开态底部使用克制的单行工具栏，仅保留统一外观与主题菜单，不重复渲染独立明暗切换按钮
   expect(sidebar.querySelector('[aria-label="管理员登录"]')?.textContent?.trim()).toBe('登录');
@@ -527,7 +531,6 @@ it('桌面侧边栏折叠时将 Logo 与展开按钮合二为一，保留焦点�
   await click(toggle);
 
   expect(sidebar.dataset.state).toBe('collapsed');
-  expect(document.documentElement.dataset.frontSidebar).toBe('collapsed');
   expect(localStorage.getItem(FRONT_SIDEBAR_STORAGE_KEY)).toBe('false');
   expect(app.container.querySelector('nav[data-collapsed="true"]')).not.toBeNull();
   // 折叠后不再保留独立的首页 Logo 链接，而是由合并按钮统一承载并保持焦点

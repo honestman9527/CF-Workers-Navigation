@@ -1,10 +1,13 @@
 import type { ReactNode } from 'react';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
-/** Displays a local fallback when an optional remote image cannot be loaded. */
+import { isIconFailed, markIconFailed } from '@/lib/iconCache';
+
+/** Displays a local fallback when an optional remote image cannot be loaded, remembering failed URLs across remounts. */
 export function ImageWithFallback({
   src,
+  alt = '',
   fallback = null,
   className,
   loading,
@@ -13,6 +16,7 @@ export function ImageWithFallback({
   height,
 }: {
   src: string | null | undefined;
+  alt?: string;
   fallback?: ReactNode;
   className?: string;
   loading?: 'eager' | 'lazy';
@@ -20,23 +24,25 @@ export function ImageWithFallback({
   width?: number;
   height?: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
-  useEffect(() => setFailed(false), [src]);
-
-  if (!src || failed) return fallback;
+  if (!src || failedSrc === src || isIconFailed(src)) return fallback;
 
   return (
     <img
       src={src}
-      alt=""
+      alt={alt}
       width={width}
       height={height}
       decoding="async"
+      referrerPolicy="no-referrer"
       fetchPriority={fetchPriority}
       className={className}
       loading={loading}
-      onError={() => setFailed(true)}
+      onError={() => {
+        markIconFailed(src);
+        setFailedSrc(src);
+      }}
     />
   );
 }

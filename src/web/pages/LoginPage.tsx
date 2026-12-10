@@ -1,9 +1,9 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
-import { ApiError } from '@nav/api/client';
-import { BrandIcon } from '@nav/features/layout/BrandIcon';
-import { FrontButton as Button, FrontInput as Input } from '@nav/features/navigation/controls';
+import { ApiError } from '@/api/client';
+import { BrandIcon } from '@/features/layout/BrandIcon';
+import { FrontButton as Button, FrontInput as Input } from '@/features/navigation/controls';
 
 export function LoginPage({ onSubmit }: { onSubmit: (password: string) => Promise<void> }) {
   const [password, setPassword] = useState('');
@@ -23,6 +23,7 @@ export function LoginPage({ onSubmit }: { onSubmit: (password: string) => Promis
         className="glass-surface w-full max-w-sm rounded-2xl border border-border bg-card p-7 shadow-soft sm:p-8"
         onSubmit={async (event) => {
           event.preventDefault();
+          if (loading) return;
           if (!password.trim()) {
             setError('请输入管理员密码');
             passwordInput.current?.focus();

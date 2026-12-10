@@ -12,20 +12,23 @@ import {
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { NavigationPage } from '@nav/features/navigation/NavigationPage';
-import { parseNavigationSearch } from '@nav/features/navigation/search';
+import { api } from '@/api/client';
+import { NavigationPage } from '@/features/navigation/NavigationPage';
+import { parseNavigationSearch } from '@/features/navigation/search';
 
 import { buttonWithText, click, mount } from '../../render';
 
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => ({ authed: false }) }));
-vi.mock('@nav/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
-vi.mock('@nav/hooks/useSettings', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => ({ authed: false }) }));
+vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
+vi.mock('@/hooks/useSettings', () => ({
   useSettings: () => ({ settings: null, loading: false, error: null, retry: vi.fn() }),
 }));
-vi.mock('@nav/hooks/useBackground', () => ({ useBackground: () => {} }));
-vi.mock('@nav/hooks/useTheme', () => ({ useTheme: () => ({ theme: 'light', setTheme: vi.fn() }) }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/hooks/useBackground', () => ({ useBackground: () => {} }));
+vi.mock('@/hooks/useTheme', () => ({
+  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
+  useThemeEffect: () => {},
+}));
+vi.mock('@/api/client', () => ({
   api: {
     getCategories: vi.fn(),
     getBookmarks: vi.fn(),

@@ -4,7 +4,7 @@ import type { Category } from '@shared/api/types';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { CategoryActions } from '@nav/features/admin/CategoryActions';
+import { CategoryActions } from '@/features/admin/CategoryActions';
 
 import { click, mount } from '../../render';
 

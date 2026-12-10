@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  getAuthReturnPath,
-  parseLoginSearch,
-  resolveAuthRedirect,
-} from '@nav/features/auth/redirect';
+import { getAuthReturnPath, parseLoginSearch, resolveAuthRedirect } from '@/features/auth/redirect';
 
 describe('认证返回地址', () => {
   it('保留管理后台子路径', () => {
@@ -36,8 +32,12 @@ describe('认证返回地址', () => {
     expect(resolveAuthRedirect(['/', '/admin'])).toBeUndefined();
   });
 
-  it('拒绝外部与协议相对地址', () => {
+  it('拒绝外部、协议相对、反斜杠与控制字符地址', () => {
     expect(resolveAuthRedirect('https://example.com')).toBeUndefined();
     expect(resolveAuthRedirect('//example.com')).toBeUndefined();
+    expect(resolveAuthRedirect('/\\evil.com')).toBeUndefined();
+    expect(resolveAuthRedirect('/admin\\path')).toBeUndefined();
+    expect(resolveAuthRedirect('/admin\r\nSet-Cookie: a=1')).toBeUndefined();
+    expect(resolveAuthRedirect('/admin\u0000')).toBeUndefined();
   });
 });

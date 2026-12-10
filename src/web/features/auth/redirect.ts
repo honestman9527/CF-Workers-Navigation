@@ -1,6 +1,28 @@
-/** 登录后允许恢复的站内地址；拒绝协议相对 URL，避免开放重定向。 */
+const PLACEHOLDER_ORIGIN = 'https://placeholder.invalid';
+
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+/** 登录后允许恢复的站内地址；拒绝协议相对 URL、反斜杠与控制字符，避免开放重定向。 */
 export function resolveAuthRedirect(value: unknown): string | undefined {
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) {
+  if (
+    typeof value !== 'string' ||
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    value.includes('\\') ||
+    hasControlChar(value)
+  ) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(value, PLACEHOLDER_ORIGIN);
+    if (parsed.origin !== PLACEHOLDER_ORIGIN) return undefined;
+  } catch {
     return undefined;
   }
 

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 
-import { CategoryFilter } from '@nav/features/categories/CategoryFilter';
+import { CategoryFilter } from '@/features/categories/CategoryFilter';
 
 import { click, fill, mount } from '../../render';
 

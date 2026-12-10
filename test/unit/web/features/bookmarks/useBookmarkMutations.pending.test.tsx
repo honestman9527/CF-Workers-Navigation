@@ -4,12 +4,12 @@ import type { Bookmark } from '@shared/api/types';
 import { act } from 'react';
 import { expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { useBookmarkMutations } from '@nav/features/bookmarks/useBookmarkMutations';
+import { api } from '@/api/client';
+import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
 
 import { mount } from '../../render';
 
-vi.mock('@nav/api/client', () => ({ api: { copyBookmark: vi.fn() } }));
+vi.mock('@/api/client', () => ({ api: { copyBookmark: vi.fn() } }));
 
 it('同一书签提交期间禁止重复调用，失败后释放并允许重试', async () => {
   const onError = vi.fn();

@@ -6,13 +6,13 @@ import { act, createElement, useCallback } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api, ApiError } from '@nav/api/client';
-import App from '@nav/App';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { useApiData } from '@nav/hooks/useApiData';
-import { router } from '@nav/router';
+import { api, ApiError } from '@/api/client';
+import App from '@/App';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { useApiData } from '@/hooks/useApiData';
+import { router } from '@/router';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { me: vi.fn(), login: vi.fn(), logout: vi.fn(), getBookmarks: vi.fn() },
   invalidateApiRequests: vi.fn(),
   ApiError: class extends Error {
@@ -24,7 +24,7 @@ vi.mock('@nav/api/client', () => ({
     }
   },
 }));
-vi.mock('@nav/features/navigation/NavigationPage', () => ({
+vi.mock('@/features/navigation/NavigationPage', () => ({
   NavigationPage: function Page() {
     const auth = useAuthContext();
     const load = useCallback((signal: AbortSignal) => api.getBookmarks({}, signal), []);
@@ -40,7 +40,7 @@ vi.mock('@nav/features/navigation/NavigationPage', () => ({
     );
   },
 }));
-vi.mock('@nav/pages/LoginPage', () => ({ LoginPage: () => createElement('p', null, '登录页面') }));
+vi.mock('@/pages/LoginPage', () => ({ LoginPage: () => createElement('p', null, '登录页面') }));
 
 function privateBookmark(title: string): Bookmark {
   return {
@@ -202,4 +202,23 @@ it('旧书签柜参数映射到统一首页，浏览器前后退恢复模式与�
     await router.load();
   });
   expect(router.state.location.search).toEqual({ mode: 'web', q: 'new', engine: 'bing' });
+});
+
+it('未登录访客不因窗口聚焦或定时轮询重复请求 /auth/me', async () => {
+  vi.useFakeTimers();
+  try {
+    await render('/');
+    expect(container.textContent).toContain('游客');
+    expect(api.me).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(180_000);
+    });
+    expect(api.me).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

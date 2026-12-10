@@ -1,8 +1,8 @@
-import type { AuthContext } from '@nav/features/auth/context';
+import type { AuthContext } from '@/features/auth/context';
 
 import { redirect } from '@tanstack/react-router';
 
-import { getAuthReturnPath, resolveAuthRedirect } from '@nav/features/auth/redirect';
+import { getAuthReturnPath, resolveAuthRedirect } from '@/features/auth/redirect';
 
 type GuardContext = {
   context: { auth: AuthContext };

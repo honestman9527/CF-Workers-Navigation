@@ -1,7 +1,7 @@
 import { useAtomValue, useSetAtom } from 'jotai';
 import { useCallback, useEffect, useRef } from 'react';
 
-import { loadSettingsAtom, settingsStateAtom } from '@nav/features/settings/store';
+import { loadSettingsAtom, settingsStateAtom } from '@/features/settings/store';
 
 /**
  * 读取服务端设置（搜索引擎、favicon、背景图片等）。

@@ -4,13 +4,14 @@ import { Provider, createStore } from 'jotai';
 import { act, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { AdminPage } from '@nav/features/admin/AdminPage';
-import { customPaletteColorAtom, paletteAtom, themeAtom } from '@nav/features/settings/store';
+import { Toaster } from '@/components/ui/toast';
+import { AdminPage } from '@/features/admin/AdminPage';
+import { customPaletteColorAtom, paletteAtom, themeAtom } from '@/features/settings/store';
 
 import { click, mount } from '../../render';
 
 const mocks = vi.hoisted(() => ({ logout: vi.fn() }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({
   useAuthContext: () => ({ logout: mocks.logout }),
 }));
 vi.mock('@tanstack/react-router', () => ({
@@ -70,6 +71,7 @@ async function setup(width = 1440) {
   app = await mount(
     <Provider store={store}>
       <AdminPage />
+      <Toaster />
     </Provider>,
   );
   return store;
@@ -77,8 +79,8 @@ async function setup(width = 1440) {
 function button(label: string) {
   return document.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]')!;
 }
-function menuItem(text: string) {
-  return [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find(
+function radioItem(text: string) {
+  return [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
     (item) => item.textContent?.trim() === text,
   )!;
 }
@@ -128,24 +130,23 @@ it('底部仅保留统一主题菜单（无重复亮暗切换按钮），支持�
   expect(button('切换亮色模式')).toBeNull();
 
   const appearanceBtn = button('外观与主题设置');
-  appearanceBtn.focus();
-  await act(() =>
-    appearanceBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })),
-  );
-  expect(document.querySelector('[role="menu"]')).not.toBeNull();
-  expect(document.querySelector('[role="group"][aria-label="主题"]')).not.toBeNull();
-  await click(menuItem('暗色'));
+  await openAppearanceMenu();
+  expect(
+    document.querySelector('[aria-label="外观与主题设置"][data-slot="popover-content"]'),
+  ).not.toBeNull();
+  expect(document.querySelector('[role="radiogroup"][aria-label="主题"]')).not.toBeNull();
+  await click(radioItem('暗色'));
   expect(store.get(themeAtom)).toBe('dark');
   expect(document.documentElement.classList.contains('dark')).toBe(true);
   expect(meta.content).toBe('dark');
 
   await openAppearanceMenu();
-  await click(menuItem('亮色'));
+  await click(radioItem('亮色'));
   expect(store.get(themeAtom)).toBe('light');
   expect(meta.content).toBe('light');
 
   await openAppearanceMenu();
-  await click(menuItem('跟随系统'));
+  await click(radioItem('跟随系统'));
   expect(store.get(themeAtom)).toBe('system');
   expect(meta.content).toBe('light dark');
 
@@ -173,7 +174,7 @@ it('移动抽屉中切换主题保留抽屉，返回前台后关闭且不改变�
   expect(button('切换暗色模式')).toBeNull();
   expect(button('切换亮色模式')).toBeNull();
   await openAppearanceMenu();
-  await click(menuItem('暗色'));
+  await click(radioItem('暗色'));
   expect(button('收起管理导航').getAttribute('aria-expanded')).toBe('true');
   const link = document.querySelector<HTMLAnchorElement>('[data-sidebar="footer"] a')!;
   expect(link.getAttribute('href')).toBe('/');
@@ -214,7 +215,7 @@ it('浏览器禁止存储时仍能切换主题及收起导航', async () => {
   vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(blocked);
   const store = await setup();
   await openAppearanceMenu();
-  await click(menuItem('暗色'));
+  await click(radioItem('暗色'));
   expect(store.get(themeAtom)).toBe('dark');
   expect(document.documentElement.classList.contains('dark')).toBe(true);
   await click(button('收起管理导航'));
@@ -236,7 +237,7 @@ it('主题写入失败时，重新挂载仍保留内存偏好，不被旧存储�
     throw new DOMException('Quota exceeded', 'QuotaExceededError');
   });
   await openAppearanceMenu();
-  await click(menuItem('暗色'));
+  await click(radioItem('暗色'));
   expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
   await app.cleanup();
   const store = createStore();
@@ -252,17 +253,17 @@ it('主题写入失败时，重新挂载仍保留内存偏好，不被旧存储�
 it('后台外观菜单支持切换 4 套主题色并同步到根节点', async () => {
   const store = await setup();
   await openAppearanceMenu();
-  expect(document.querySelector('[role="group"][aria-label="主题色"]')).not.toBeNull();
-  await click(menuItem('翡翠森语'));
+  expect(document.querySelector('[role="radiogroup"][aria-label="主题色"]')).not.toBeNull();
+  await click(radioItem('翡翠森语'));
   expect(store.get(paletteAtom)).toBe('emerald');
   expect(document.documentElement.dataset.palette).toBe('emerald');
   await openAppearanceMenu();
-  await click(menuItem('玫瑰暮霞'));
+  await click(radioItem('玫瑰暮霞'));
   expect(store.get(paletteAtom)).toBe('rose');
   expect(document.documentElement.dataset.palette).toBe('rose');
 
   await openAppearanceMenu();
-  await click(menuItem('自定义'));
+  await click(radioItem('自定义'));
   expect(store.get(paletteAtom)).toBe('custom');
   expect(document.documentElement.dataset.palette).toBe('custom');
   const swatchBtn = document.querySelector<HTMLButtonElement>(

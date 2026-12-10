@@ -1,5 +1,7 @@
 import type { SearchEngine } from '@shared/search';
 
+import { Radio } from '@base-ui/react/radio';
+import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group';
 import {
   clampBgBlur,
   clampBgOverlayOpacity,
@@ -8,6 +10,8 @@ import {
   DEFAULT_BG_OVERLAY_OPACITY,
   DEFAULT_CUSTOM_PALETTE_COLOR,
   deriveCustomPaletteTokens,
+  isPalette,
+  isTheme,
   isValidHexColor,
   MAX_BG_BLUR,
   MAX_BG_OVERLAY_OPACITY,
@@ -43,6 +47,8 @@ import {
   type CSSProperties,
 } from 'react';
 
+import { api } from '@/api/client';
+import { DialogPanel } from '@/components/DialogPanel';
 import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -61,23 +67,21 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { pushToast } from '@/components/ui/toast';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { cn } from '@/lib/utils';
-import { api } from '@nav/api/client';
-import { DialogPanel } from '@nav/components/DialogPanel';
-import { pushToast } from '@nav/components/Toast';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import { updateSettingsCacheAtom } from '@nav/features/settings/store';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { updateSettingsCacheAtom } from '@/features/settings/store';
 import {
   setVisibilityDefaultsCacheAtom,
   VisibilityField,
-} from '@nav/features/visibility/VisibilityField';
-import { useApiData } from '@nav/hooks/useApiData';
-import { previewAppearance, useAppearance } from '@nav/hooks/useAppearance';
-import { previewTheme, readSystemTheme, useTheme } from '@nav/hooks/useTheme';
-import { domainOf, faviconFor } from '@shared/search';
+} from '@/features/visibility/VisibilityField';
+import { useApiData } from '@/hooks/useApiData';
+import { appearancePreviewAtom, previewAppearance, useAppearance } from '@/hooks/useAppearance';
+import { previewTheme, themePreviewAtom, useTheme } from '@/hooks/useTheme';
+import { firstGlyph } from '@/lib/iconCache';
+import { cn } from '@/lib/utils';
 
-import { validateSettingsDraft } from './settingsValidation';
+import { isValidHttpUrl, validateSettingsDraft } from './settingsValidation';
 import { handleAdminUnauthorized } from './shared';
 
 const PRESETS: { id: string; label: string; url: string }[] = [
@@ -113,13 +117,17 @@ function engineIdFromName(name: string, existing: string[]): string {
 }
 
 function EngineIcon({ engine }: { engine: SearchEngine }) {
-  const src = engine.iconUrl || faviconFor(domainOf(engine.url));
+  const src = engine.iconProxyUrl !== undefined ? engine.iconProxyUrl : (engine.iconUrl ?? null);
   return (
     <ImageWithFallback
       src={src}
-      className="size-5 rounded"
+      width={20}
+      height={20}
+      className="size-5 rounded object-contain"
       loading="lazy"
-      fallback={<span className="text-xs font-semibold text-primary">{engine.name.charAt(0)}</span>}
+      fallback={
+        <span className="text-xs font-semibold text-primary">{firstGlyph(engine.name)}</span>
+      }
     />
   );
 }
@@ -164,19 +172,13 @@ function EngineFormDialog({
       setError('搜索网址需包含 {query} 占位符');
       return;
     }
-    try {
-      new URL(trimmedUrl.replace('{query}', '查询词'));
-    } catch {
-      setError('搜索网址不是合法的 URL');
+    if (!isValidHttpUrl(trimmedUrl.replaceAll('{query}', 'test'))) {
+      setError('搜索网址需为有效的 HTTP 或 HTTPS 网址（最多 2048 字符）');
       return;
     }
-    if (trimmedIcon) {
-      try {
-        new URL(trimmedIcon);
-      } catch {
-        setError('图标网址不是合法的 URL');
-        return;
-      }
+    if (trimmedIcon && !isValidHttpUrl(trimmedIcon)) {
+      setError('图标网址需为有效的 HTTP 或 HTTPS 网址（最多 2048 字符）');
+      return;
     }
     const id = engine?.id ?? engineIdFromName(trimmedName, existingIds);
     onSubmit({
@@ -191,9 +193,6 @@ function EngineFormDialog({
 
   return (
     <DialogPanel open={open} onClose={onClose} title={engine ? '编辑搜索引擎' : '添加搜索引擎'}>
-      <h2 className="font-display text-lg font-semibold">
-        {engine ? '编辑搜索引擎' : '添加搜索引擎'}
-      </h2>
       <form
         noValidate
         onSubmit={(event) => {
@@ -282,7 +281,7 @@ const THEME_MODES: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
 
 export function SettingsTab() {
   const auth = useAuthContext();
-  const { theme, setTheme } = useTheme();
+  const { theme, systemTheme, setTheme } = useTheme();
   const {
     palette,
     setPalette,
@@ -297,6 +296,8 @@ export function SettingsTab() {
   } = useAppearance();
   const cacheSettings = useSetAtom(updateSettingsCacheAtom);
   const cacheVisibilityDefaults = useSetAtom(setVisibilityDefaultsCacheAtom);
+  const setThemePreview = useSetAtom(themePreviewAtom);
+  const setAppearancePreview = useSetAtom(appearancePreviewAtom);
   const loadSettings = useCallback((signal: AbortSignal) => api.getSettings(signal), []);
   const {
     data: settings,
@@ -334,7 +335,12 @@ export function SettingsTab() {
     bgBlur: normalizedBlur,
   });
   const localDraftRef = useRef(localDraft);
-  localDraftRef.current = localDraft;
+  const systemThemeRef = useRef(systemTheme);
+
+  useLayoutEffect(() => {
+    localDraftRef.current = localDraft;
+    systemThemeRef.current = systemTheme;
+  }, [localDraft, systemTheme]);
 
   useEffect(() => {
     const nextCommitted: LocalAppearanceDraft = {
@@ -363,7 +369,14 @@ export function SettingsTab() {
   }, [theme, palette, normalizedCustomColor, density, normalizedOverlay, normalizedBlur]);
 
   useLayoutEffect(() => {
-    previewTheme(localDraft.theme);
+    setThemePreview(localDraft.theme);
+    setAppearancePreview({
+      palette: localDraft.palette,
+      customPaletteColor: localDraft.customPaletteColor,
+      bgOverlayOpacity: localDraft.bgOverlayOpacity,
+      bgBlur: localDraft.bgBlur,
+    });
+    previewTheme(localDraft.theme, systemTheme === 'dark');
     previewAppearance({
       palette: localDraft.palette,
       customPaletteColor: localDraft.customPaletteColor,
@@ -372,14 +385,19 @@ export function SettingsTab() {
     });
   }, [
     localDraft.theme,
+    systemTheme,
     localDraft.palette,
     localDraft.customPaletteColor,
     localDraft.bgOverlayOpacity,
     localDraft.bgBlur,
+    setThemePreview,
+    setAppearancePreview,
   ]);
 
   useEffect(() => {
     return () => {
+      setThemePreview(null);
+      setAppearancePreview(null);
       const committed = committedLocalRef.current;
       const latest = localDraftRef.current;
       if (
@@ -389,7 +407,7 @@ export function SettingsTab() {
         latest.bgOverlayOpacity !== committed.bgOverlayOpacity ||
         latest.bgBlur !== committed.bgBlur
       ) {
-        previewTheme(committed.theme);
+        previewTheme(committed.theme, systemThemeRef.current === 'dark');
         previewAppearance({
           palette: committed.palette,
           customPaletteColor: committed.customPaletteColor,
@@ -398,7 +416,7 @@ export function SettingsTab() {
         });
       }
     };
-  }, []);
+  }, [setThemePreview, setAppearancePreview]);
 
   useEffect(() => {
     if (settings) {
@@ -406,6 +424,19 @@ export function SettingsTab() {
       cacheVisibilityDefaults(settings);
     }
   }, [settings, cacheVisibilityDefaults]);
+
+  const [debouncedBgUrl, setDebouncedBgUrl] = useState('');
+  const rawBgUrl = draft?.backgroundImageUrl?.trim() ?? '';
+  useEffect(() => {
+    if (!rawBgUrl) {
+      setDebouncedBgUrl('');
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedBgUrl(isValidHttpUrl(rawBgUrl) ? rawBgUrl : '');
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [rawBgUrl]);
 
   const serverDirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const localDirty =
@@ -416,7 +447,7 @@ export function SettingsTab() {
     localDraft.bgOverlayOpacity !== normalizedOverlay ||
     localDraft.bgBlur !== normalizedBlur;
   const dirty = serverDirty || localDirty;
-  const previewResolvedTheme = resolveTheme(localDraft.theme, readSystemTheme() === 'dark');
+  const previewResolvedTheme = resolveTheme(localDraft.theme, systemTheme === 'dark');
 
   function update(values: Partial<Settings>) {
     setDraft((current) => (current ? { ...current, ...values } : current));
@@ -592,11 +623,17 @@ export function SettingsTab() {
                             清除网址
                           </Button>
                         </Field>
-                        {draft.backgroundImageUrl ? (
-                          <img
-                            src={draft.backgroundImageUrl}
+                        {debouncedBgUrl ? (
+                          <ImageWithFallback
+                            src={debouncedBgUrl}
                             alt="背景预览"
+                            loading="lazy"
                             className="h-48 w-full rounded-xl object-cover"
+                            fallback={
+                              <div className="flex h-48 w-full items-center justify-center rounded-xl border border-dashed border-border bg-secondary/40 text-xs text-muted-foreground">
+                                背景图片预览加载失败，请检查网址是否可访问
+                              </div>
+                            }
                           />
                         ) : null}
                       </FieldGroup>
@@ -616,58 +653,44 @@ export function SettingsTab() {
                       <FieldGroup>
                         <Field>
                           <FieldLabel>外观模式</FieldLabel>
-                          <div
-                            role="radiogroup"
+                          <BaseRadioGroup
                             aria-label="外观模式"
+                            value={localDraft.theme}
+                            onValueChange={(value) => {
+                              if (isTheme(value)) updateLocal({ theme: value });
+                            }}
                             className="inline-flex w-fit flex-wrap rounded-xl border border-border bg-secondary p-1"
                           >
-                            {THEME_MODES.map(({ value, label, icon: Icon }) => {
-                              const selected = localDraft.theme === value;
-                              return (
-                                <button
-                                  key={value}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={selected}
-                                  onClick={() => updateLocal({ theme: value })}
-                                  className={cn(
-                                    'inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45',
-                                    selected
-                                      ? 'bg-card text-foreground shadow-2xs'
-                                      : 'text-muted-foreground hover:text-foreground',
-                                  )}
-                                >
-                                  <Icon aria-hidden="true" className="size-3.5" />
-                                  {label}
-                                </button>
-                              );
-                            })}
-                          </div>
+                            {THEME_MODES.map(({ value, label, icon: Icon }) => (
+                              <Radio.Root
+                                key={value}
+                                value={value}
+                                className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 data-checked:bg-card data-checked:text-foreground data-checked:shadow-2xs"
+                              >
+                                <Icon aria-hidden="true" className="size-3.5" />
+                                {label}
+                              </Radio.Root>
+                            ))}
+                          </BaseRadioGroup>
                         </Field>
                         <Field>
                           <FieldLabel>主题色</FieldLabel>
-                          <div
-                            role="radiogroup"
+                          <BaseRadioGroup
                             aria-label="本机主题色"
+                            value={localDraft.palette}
+                            onValueChange={(value) => {
+                              if (isPalette(value)) updateLocal({ palette: value });
+                            }}
                             className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
                           >
                             {PALETTE_OPTIONS.map((option) => {
-                              const selected = localDraft.palette === option.id;
                               const swatch =
                                 previewResolvedTheme === 'dark' ? option.dark : option.light;
                               return (
-                                <button
+                                <Radio.Root
                                   key={option.id}
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={selected}
-                                  onClick={() => updateLocal({ palette: option.id })}
-                                  className={cn(
-                                    'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45',
-                                    selected
-                                      ? 'border-primary/50 bg-accent text-foreground'
-                                      : 'border-border bg-background/60 text-muted-foreground hover:border-border-strong hover:text-foreground',
-                                  )}
+                                  value={option.id}
+                                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-border-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 data-checked:border-primary/50 data-checked:bg-accent data-checked:text-foreground"
                                 >
                                   <span
                                     aria-hidden="true"
@@ -675,17 +698,13 @@ export function SettingsTab() {
                                     style={{ backgroundColor: swatch }}
                                   />
                                   <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                                  {selected ? (
-                                    <Check
-                                      aria-hidden="true"
-                                      className="size-4 shrink-0 text-primary"
-                                    />
-                                  ) : null}
-                                </button>
+                                  <Radio.Indicator className="shrink-0">
+                                    <Check aria-hidden="true" className="size-4 text-primary" />
+                                  </Radio.Indicator>
+                                </Radio.Root>
                               );
                             })}
                             {(() => {
-                              const customSelected = localDraft.palette === 'custom';
                               const customTokens = deriveCustomPaletteTokens(
                                 localDraft.customPaletteColor,
                               );
@@ -694,17 +713,9 @@ export function SettingsTab() {
                                   ? customTokens.darkPrimary
                                   : customTokens.lightPrimary;
                               return (
-                                <button
-                                  type="button"
-                                  role="radio"
-                                  aria-checked={customSelected}
-                                  onClick={() => updateLocal({ palette: 'custom' })}
-                                  className={cn(
-                                    'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/45',
-                                    customSelected
-                                      ? 'border-primary/50 bg-accent text-foreground'
-                                      : 'border-border bg-background/60 text-muted-foreground hover:border-border-strong hover:text-foreground',
-                                  )}
+                                <Radio.Root
+                                  value="custom"
+                                  className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors outline-none hover:border-border-strong hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/45 data-checked:border-primary/50 data-checked:bg-accent data-checked:text-foreground"
                                 >
                                   <span
                                     aria-hidden="true"
@@ -712,16 +723,13 @@ export function SettingsTab() {
                                     style={{ backgroundColor: customSwatch }}
                                   />
                                   <span className="min-w-0 flex-1 truncate">自定义</span>
-                                  {customSelected ? (
-                                    <Check
-                                      aria-hidden="true"
-                                      className="size-4 shrink-0 text-primary"
-                                    />
-                                  ) : null}
-                                </button>
+                                  <Radio.Indicator className="shrink-0">
+                                    <Check aria-hidden="true" className="size-4 text-primary" />
+                                  </Radio.Indicator>
+                                </Radio.Root>
                               );
                             })()}
-                          </div>
+                          </BaseRadioGroup>
                           {localDraft.palette === 'custom' ? (
                             <div className="mt-3 rounded-xl border border-border bg-secondary/45 p-3.5">
                               <div className="flex flex-wrap items-center justify-between gap-3">

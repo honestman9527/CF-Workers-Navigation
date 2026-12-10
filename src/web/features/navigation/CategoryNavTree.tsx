@@ -1,13 +1,13 @@
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 
 import { ChevronRight, Inbox, LockKeyhole } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { TooltipHint } from '@/components/ui/tooltip';
+import { categoryIcon } from '@/features/categories/icons';
 import { cn } from '@/lib/utils';
-import { categoryIcon } from '@nav/features/categories/icons';
 
 import { FrontButton } from './controls';
-import { FrontTooltip } from './FrontTooltip';
 
 /**
  * 桌面侧栏（支持展开态两级树与折叠态紧凑图标栏）与移动端左侧抽屉共用的分类导航。
@@ -29,7 +29,6 @@ export function CategoryNavTree({
   activeRoot?: string;
   defaultRootSlug?: string;
   selectedCategory?: string;
-  searching: boolean;
   onSelectCategory: (slug?: string) => void;
   collapsed?: boolean;
   label?: string;
@@ -84,7 +83,7 @@ export function CategoryNavTree({
           );
 
           return (
-            <FrontTooltip key={root.id} content={tooltipContent}>
+            <TooltipHint key={root.id} content={tooltipContent}>
               <FrontButton
                 aria-label={isPrivate ? `${root.name}（私有分类）` : root.name}
                 aria-current={isActive ? 'location' : undefined}
@@ -104,11 +103,11 @@ export function CategoryNavTree({
                   />
                 ) : null}
               </FrontButton>
-            </FrontTooltip>
+            </TooltipHint>
           );
         })}
 
-        <FrontTooltip content="未分类">
+        <TooltipHint content="未分类">
           <FrontButton
             aria-label="未分类"
             aria-current={selectedCategory === 'uncategorized' ? 'location' : undefined}
@@ -122,7 +121,7 @@ export function CategoryNavTree({
           >
             <Inbox aria-hidden="true" className="size-4 shrink-0" />
           </FrontButton>
-        </FrontTooltip>
+        </TooltipHint>
       </nav>
     );
   }

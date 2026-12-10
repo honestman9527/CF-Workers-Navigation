@@ -4,27 +4,27 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { CategoriesTab } from '@nav/features/admin/CategoriesTab';
-import { TagsTab } from '@nav/features/admin/TagsTab';
+import { api } from '@/api/client';
+import { CategoriesTab } from '@/features/admin/CategoriesTab';
+import { TagsTab } from '@/features/admin/TagsTab';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
 const mocks = vi.hoisted(() => ({ auth: { logout: vi.fn() } }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
-vi.mock('@nav/components/Toast', () => ({ pushToast: vi.fn() }));
-vi.mock('@nav/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
-vi.mock('@nav/components/DialogPanel', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
+vi.mock('@/components/ui/toast', () => ({ pushToast: vi.fn() }));
+vi.mock('@/components/ConfirmDialog', () => ({ ConfirmDialog: () => null }));
+vi.mock('@/components/DialogPanel', () => ({
   DialogPanel: ({ open, children }: { open: boolean; children: ReactNode }) =>
     open ? children : null,
 }));
-vi.mock('@nav/features/categories/CategoryMovePicker', () => ({ CategoryMovePicker: () => null }));
-vi.mock('@nav/features/visibility/VisibilityField', () => ({
+vi.mock('@/features/categories/CategoryMovePicker', () => ({ CategoryMovePicker: () => null }));
+vi.mock('@/features/visibility/VisibilityField', () => ({
   VisibilityField: () => null,
   VisibilityBadge: () => null,
   useVisibilityDefaults: () => ({ data: { defaultCategoryVisibility: 'private' }, error: null }),
 }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: {
     getCategories: vi.fn(),
     getTags: vi.fn(),

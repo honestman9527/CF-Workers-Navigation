@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { ApiError, api } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import {
   Empty,
@@ -25,9 +26,8 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty';
+import { useAuthContext } from '@/features/auth/useAuthContext';
 import { cn } from '@/lib/utils';
-import { ApiError, api } from '@nav/api/client';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
 import { ENDPOINTS, buildQuery } from '@shared/api/endpoints';
 
 import { handleAdminUnauthorized } from './shared';
@@ -74,6 +74,7 @@ export function TransferTab() {
   const auth = useAuthContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<(() => void) | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportFormat, setExportFormat] = useState<TransferFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -89,6 +90,7 @@ export function TransferTab() {
     return () => {
       mountedRef.current = false;
       abortRef.current?.();
+      exportAbortRef.current?.abort();
     };
   }, []);
 
@@ -98,7 +100,19 @@ export function TransferTab() {
     importState.stage === 'reading' ||
     exporting;
 
+  function clearSelectedFile() {
+    setSelectedFile(null);
+    setImportState(INITIAL_IMPORT);
+    setImportNotice(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }
+
   async function handleExport(format: TransferFormat) {
+    exportAbortRef.current?.abort();
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
     setExporting(true);
     setExportFormat(format);
     setExportError(null);
@@ -106,7 +120,9 @@ export function TransferTab() {
       const url = `${ENDPOINTS.transferExport}${buildQuery({ format })}`;
       const response = await fetch(`${ENDPOINTS.transferExportPrepare}${buildQuery({ format })}`, {
         credentials: 'include',
+        signal: controller.signal,
       });
+      if (!mountedRef.current || controller.signal.aborted) return;
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as {
           error?: { code?: string; message?: string };
@@ -123,11 +139,16 @@ export function TransferTab() {
       link.click();
       link.remove();
     } catch (caught) {
+      if (!mountedRef.current) return;
+      if (caught instanceof DOMException && caught.name === 'AbortError') return;
       if (handleAdminUnauthorized(auth, caught)) return;
       setExportError(caught instanceof ApiError ? caught.message : '导出失败');
     } finally {
-      setExporting(false);
-      setExportFormat(null);
+      if (exportAbortRef.current === controller) exportAbortRef.current = null;
+      if (mountedRef.current) {
+        setExporting(false);
+        setExportFormat(null);
+      }
     }
   }
 
@@ -282,7 +303,11 @@ export function TransferTab() {
               event.preventDefault();
               if (!busy) setDragging(true);
             }}
-            onDragLeave={() => setDragging(false)}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setDragging(false);
+              }
+            }}
             onDrop={onDrop}
           >
             <EmptyHeader>
@@ -320,7 +345,7 @@ export function TransferTab() {
               {!busy ? (
                 <button
                   className="shrink-0 text-muted-foreground hover:text-destructive"
-                  onClick={() => setSelectedFile(null)}
+                  onClick={clearSelectedFile}
                   type="button"
                   aria-label="移除文件"
                 >
@@ -431,12 +456,7 @@ export function TransferTab() {
             </Button>
           ) : (
             <>
-              <Button
-                variant="ghost"
-                onClick={() => setSelectedFile(null)}
-                disabled={busy}
-                type="button"
-              >
+              <Button variant="ghost" onClick={clearSelectedFile} disabled={busy} type="button">
                 移除文件
               </Button>
               <Button

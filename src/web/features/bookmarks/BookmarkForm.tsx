@@ -2,15 +2,16 @@ import type { Bookmark, BookmarkInput, Category, Tag } from '@shared/api/types';
 
 import { ChevronDown, Image, RefreshCw, Sparkles, X } from 'lucide-react';
 
+import { DialogPanel } from '@/components/DialogPanel';
+import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { CategoryPicker } from '@/features/categories/CategoryPicker';
+import { VisibilityField, useVisibilityDefaults } from '@/features/visibility/VisibilityField';
 import { isComposingKey } from '@/lib/keyboard';
-import { DialogPanel } from '@nav/components/DialogPanel';
-import { CategoryPicker } from '@nav/features/categories/CategoryPicker';
-import { VisibilityField, useVisibilityDefaults } from '@nav/features/visibility/VisibilityField';
 
 import { useBookmarkEditor } from './useBookmarkEditor';
 
@@ -75,18 +76,10 @@ export function BookmarkForm({
       onClose={onClose}
       size="md"
       scrollable={false}
-      labelledBy="bookmark-form-title"
       title={bookmark ? '编辑书签' : '添加书签'}
+      description="网址会自动查重。回车添加标签，也可以点选已有标签。"
       dismissible={!loading}
     >
-      <div className="shrink-0 border-b border-border/60 px-4 pt-3.5 pr-12 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
-        <h2 id="bookmark-form-title" className="font-display text-base font-semibold sm:text-lg">
-          {bookmark ? '编辑书签' : '添加书签'}
-        </h2>
-        <p className="mt-1 text-xs text-muted-foreground sm:text-sm">
-          网址会自动查重。回车添加标签，也可以点选已有标签。
-        </p>
-      </div>
       <form
         noValidate
         className="flex min-h-0 flex-1 flex-col"
@@ -133,11 +126,17 @@ export function BookmarkForm({
               </div>
               {metadata ? (
                 <div className="flex min-w-0 items-center gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">
-                  {metadata.iconUrl ? (
-                    <img src={metadata.iconUrl} alt="" className="size-6 shrink-0 rounded" />
-                  ) : (
-                    <Image className="size-5 shrink-0 text-muted-foreground" />
-                  )}
+                  <ImageWithFallback
+                    src={
+                      metadata.iconProxyUrl !== undefined ? metadata.iconProxyUrl : metadata.iconUrl
+                    }
+                    width={24}
+                    height={24}
+                    className="size-6 shrink-0 rounded object-contain"
+                    fallback={
+                      <Image aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+                    }
+                  />
                   <div className="min-w-0">
                     <p className="truncate">{metadata.title}</p>
                     {metadata.partial ? (
@@ -298,6 +297,7 @@ export function BookmarkForm({
                     <Button
                       type="button"
                       variant="outline"
+                      aria-label="获取图标"
                       className="shrink-0"
                       disabled={faviconFetching || !form.url.trim()}
                       onClick={() => void fetchFavicon()}

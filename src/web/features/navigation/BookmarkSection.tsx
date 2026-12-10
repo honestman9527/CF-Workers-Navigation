@@ -1,7 +1,7 @@
 import type { ViewDensity } from '@shared';
 import type { CSSProperties } from 'react';
 
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 import type { Bookmark, Category, Tag } from '@shared/api/types';
 
 import type { BookmarkFeedCache } from './bookmarkFeedCache';
@@ -22,17 +22,18 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { api, ApiError } from '@/api/client';
 import { ImageWithFallback } from '@/components/ImageWithFallback';
-import { useSortableList } from '@/lib/sortable';
+import { TooltipHint, TooltipProvider } from '@/components/ui/tooltip';
+import { categoryIcon } from '@/features/categories/icons';
+import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
+import { sameIdOrder, useSortableList } from '@/lib/sortable';
 import { cn } from '@/lib/utils';
-import { api, ApiError } from '@nav/api/client';
-import { categoryIcon } from '@nav/features/categories/icons';
 import { domainOf } from '@shared/search';
 
 import { BookmarkCardMenu } from './BookmarkCardMenu';
 import { categorySectionId } from './categoryBrowse';
 import { FrontButton } from './controls';
-import { FrontTooltip, FrontTooltipProvider } from './FrontTooltip';
 
 export type BookmarkActions = {
   authed: boolean;
@@ -163,6 +164,7 @@ export function FeedContent({
   actions,
   highlighted = -1,
   showCategoryBadge = true,
+  eagerIcons = true,
   reorderable = false,
   sortMode = false,
   emptyMessage = '这里还没有网站',
@@ -172,6 +174,7 @@ export function FeedContent({
   actions: BookmarkActions;
   highlighted?: number;
   showCategoryBadge?: boolean;
+  eagerIcons?: boolean;
   reorderable?: boolean;
   sortMode?: boolean;
   emptyMessage?: string;
@@ -193,10 +196,15 @@ export function FeedContent({
   const aliveRef = useRef(true);
   const feedRef = useRef(feed);
   const actionsRef = useRef(actions);
+  const baselineOrderRef = useRef<number[] | null>(null);
 
   useEffect(() => {
     feedRef.current = feed;
   }, [feed]);
+
+  useEffect(() => {
+    baselineOrderRef.current = null;
+  }, [feed.key]);
 
   useEffect(() => {
     actionsRef.current = actions;
@@ -211,10 +219,20 @@ export function FeedContent({
 
   const handleOrderChange = useCallback((nextIds: number[], { commit }: { commit: boolean }) => {
     const currentFeed = feedRef.current;
-    const previousIds = currentFeed.items.map((item) => item.id);
+    const currentIds = currentFeed.items.map((item) => item.id);
+    if (!baselineOrderRef.current) {
+      baselineOrderRef.current = currentIds;
+    }
     currentFeed.setOrder(nextIds);
-    if (!commit) return;
+    if (!commit) {
+      if (sameIdOrder(nextIds, baselineOrderRef.current)) {
+        baselineOrderRef.current = null;
+      }
+      return;
+    }
 
+    const rollbackIds = baselineOrderRef.current;
+    baselineOrderRef.current = null;
     const requestKey = currentFeed.key;
     setSavingOrder(true);
     void api
@@ -229,7 +247,7 @@ export function FeedContent({
           return;
         }
         if (!aliveRef.current || feedRef.current.key !== requestKey) return;
-        feedRef.current.setOrder(previousIds);
+        feedRef.current.setOrder(rollbackIds);
         actionsRef.current.onNotice?.(error instanceof Error ? error.message : '排序保存失败');
       })
       .finally(() => {
@@ -247,14 +265,12 @@ export function FeedContent({
 
   function applyPreset(preset: 'name' | 'createdAsc' | 'createdDesc') {
     if (!sortingActive || savingOrder || feed.loadingMore) return;
-    const sorted = [...feed.items];
-    if (preset === 'name') {
-      sorted.sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN') || a.id - b.id);
-    } else if (preset === 'createdAsc') {
-      sorted.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
-    } else {
-      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
-    }
+    const sorted =
+      preset === 'name'
+        ? feed.items.toSorted((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN') || a.id - b.id)
+        : preset === 'createdAsc'
+          ? feed.items.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id)
+          : feed.items.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
     const label =
       preset === 'name'
         ? '已按名称排序'
@@ -334,7 +350,7 @@ export function FeedContent({
         </div>
       ) : null}
       {feed.items.length > 0 ? (
-        <FrontTooltipProvider delay={180} closeDelay={0}>
+        <TooltipProvider delay={180} closeDelay={0}>
           <ListTag
             role={canReorder ? 'list' : undefined}
             ref={canReorder ? sortable.setListRef : undefined}
@@ -394,7 +410,7 @@ export function FeedContent({
                 >
                   {iconOnly ? (
                     <>
-                      <FrontTooltip
+                      <TooltipHint
                         enabled
                         describeTrigger
                         side="top"
@@ -440,21 +456,20 @@ export function FeedContent({
                             className="bookmark-card-icon grid size-10 place-items-center"
                           >
                             <ImageWithFallback
-                              src={bookmark.iconUrl}
-                              loading={index < 16 ? 'eager' : 'lazy'}
-                              fetchPriority={index < 16 ? 'low' : undefined}
+                              src={bookmarkIconSrc(bookmark)}
+                              loading={eagerIcons && index < 12 ? 'eager' : 'lazy'}
                               width={32}
                               height={32}
                               className="size-8 rounded-lg object-contain"
                               fallback={
                                 <span className="text-lg font-semibold text-primary">
-                                  {bookmark.title.charAt(0).toUpperCase()}
+                                  {firstGlyph(bookmark.title)}
                                 </span>
                               }
                             />
                           </span>
                         </a>
-                      </FrontTooltip>
+                      </TooltipHint>
                       {isPrivate ? (
                         <span
                           aria-hidden="true"
@@ -494,15 +509,14 @@ export function FeedContent({
                           className="bookmark-card-icon grid size-9 shrink-0 place-items-center rounded-xl border border-border bg-secondary/80 group-hover:border-primary/25 dark:bg-background/60"
                         >
                           <ImageWithFallback
-                            src={bookmark.iconUrl}
-                            loading={index < 16 ? 'eager' : 'lazy'}
-                            fetchPriority={index < 16 ? 'low' : undefined}
+                            src={bookmarkIconSrc(bookmark)}
+                            loading={eagerIcons && index < 12 ? 'eager' : 'lazy'}
                             width={24}
                             height={24}
                             className="size-6 rounded-md object-contain"
                             fallback={
                               <span className="text-sm font-semibold text-primary">
-                                {bookmark.title.charAt(0).toUpperCase()}
+                                {firstGlyph(bookmark.title)}
                               </span>
                             }
                           />
@@ -540,15 +554,14 @@ export function FeedContent({
                         >
                           <span className="bookmark-card-icon grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-secondary/80 group-hover:border-primary/25 dark:bg-background/60">
                             <ImageWithFallback
-                              src={bookmark.iconUrl}
-                              loading={index < 8 ? 'eager' : 'lazy'}
-                              fetchPriority={index < 8 ? 'low' : undefined}
+                              src={bookmarkIconSrc(bookmark)}
+                              loading={eagerIcons && index < 8 ? 'eager' : 'lazy'}
                               width={24}
                               height={24}
                               className="size-6 rounded-md object-contain"
                               fallback={
                                 <span className="text-base font-semibold text-primary">
-                                  {bookmark.title.charAt(0).toUpperCase()}
+                                  {firstGlyph(bookmark.title)}
                                 </span>
                               }
                             />
@@ -708,7 +721,7 @@ export function FeedContent({
               );
             })}
           </ListTag>
-        </FrontTooltipProvider>
+        </TooltipProvider>
       ) : null}
       {feed.loaded && feed.items.length === 0 ? (
         <div className="flex flex-wrap items-center gap-3 py-3">

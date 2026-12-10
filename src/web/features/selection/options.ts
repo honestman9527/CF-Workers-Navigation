@@ -49,7 +49,7 @@ export function categoryOptions(categories: Category[], includeCounts = false): 
 
 /** 按关联书签数降序排列标签，计数相同时按名称和 id 稳定排序。 */
 export function sortTagsByPopularity(tags: Tag[]): Tag[] {
-  return [...tags].sort(
+  return tags.toSorted(
     (a, b) =>
       b.bookmarkCount - a.bookmarkCount ||
       a.name.localeCompare(b.name, 'zh-Hans-CN') ||

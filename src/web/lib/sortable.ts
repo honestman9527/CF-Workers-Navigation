@@ -68,8 +68,33 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-function sameOrder(a: number[], b: number[]): boolean {
+export function sameIdOrder(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/** 按给定 ID 顺序重排条目并保留原有递增 sortOrder 槽位，供前后台书签列表共用。 */
+export function reorderItemsByIds<T extends { id: number; sortOrder: number }>(
+  current: readonly T[],
+  nextIds: readonly number[],
+): T[] {
+  const byId = new Map(current.map((item) => [item.id, item]));
+  const seen = new Set<number>();
+  const reordered: T[] = [];
+  for (const id of nextIds) {
+    const item = byId.get(id);
+    if (item && !seen.has(id)) {
+      seen.add(id);
+      reordered.push(item);
+    }
+  }
+  for (const item of current) {
+    if (!seen.has(item.id)) reordered.push(item);
+  }
+  const slots = current.map((item) => item.sortOrder).toSorted((a, b) => a - b);
+  return reordered.map((item, index) => ({
+    ...item,
+    sortOrder: slots[index] ?? index,
+  }));
 }
 
 function moveItemIds(ids: number[], fromIndex: number, insertIndex: number): number[] {
@@ -513,62 +538,6 @@ export function useSortableList<T extends { id: number }>({
   );
 
   useEffect(() => {
-    const onPointerMove = (event: globalThis.PointerEvent) => {
-      const session = dragRef.current;
-      if (!session) return;
-      if (event.pointerId !== undefined && event.pointerId !== session.pointerId) return;
-
-      session.lastX = event.clientX;
-      session.lastY = event.clientY;
-      if (!session.active) {
-        if (
-          Math.hypot(event.clientX - session.startX, event.clientY - session.startY) <=
-          DRAG_THRESHOLD_PX
-        ) {
-          return;
-        }
-        session.active = true;
-        document.documentElement.classList.add('drag-reordering');
-        setDraggingId(session.itemId);
-        startAutoScroll();
-      }
-      updateDragVisuals(session);
-    };
-
-    const onPointerUp = (event: globalThis.PointerEvent) => {
-      const session = dragRef.current;
-      if (!session) return;
-      if (event.pointerId !== undefined && event.pointerId !== session.pointerId) return;
-      if (session.active) {
-        session.lastX = event.clientX;
-        session.lastY = event.clientY;
-      }
-      finishDrag('commit');
-    };
-
-    const onPointerCancel = (event: globalThis.PointerEvent) => {
-      const session = dragRef.current;
-      if (!session) return;
-      if (event.pointerId !== undefined && event.pointerId !== session.pointerId) return;
-      finishDrag('cancel');
-    };
-
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && dragRef.current) {
-        event.preventDefault();
-        finishDrag('cancel');
-      }
-    };
-
-    cleanupDragRef.current = () => {
-      dragRef.current = null;
-      stopAutoScroll();
-      document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerup', onPointerUp);
-      document.removeEventListener('pointercancel', onPointerCancel);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-
     return () => {
       cleanupDragRef.current();
       clearMarker();
@@ -577,7 +546,7 @@ export function useSortableList<T extends { id: number }>({
         window.clearTimeout(announceTimerRef.current);
       }
     };
-  }, [clearMarker, finishDrag, startAutoScroll, stopAutoScroll, updateDragVisuals]);
+  }, [clearMarker]);
 
   useEffect(() => {
     if (enabled) return;
@@ -691,7 +660,7 @@ export function useSortableList<T extends { id: number }>({
       const label = item ? getLabelRef.current(item) : '书签';
 
       if (reason === 'cancel') {
-        if (!sameOrder(currentIds, session.initialIds)) {
+        if (!sameIdOrder(currentIds, session.initialIds)) {
           const beforeRects = captureBeforeRects();
           internalFocusRef.current = true;
           flushSync(() => {
@@ -707,7 +676,7 @@ export function useSortableList<T extends { id: number }>({
         return;
       }
 
-      if (!sameOrder(currentIds, session.initialIds)) {
+      if (!sameIdOrder(currentIds, session.initialIds)) {
         onChangeOrderRef.current(currentIds, { commit: true });
         const position = currentIds.indexOf(session.itemId) + 1;
         announce(

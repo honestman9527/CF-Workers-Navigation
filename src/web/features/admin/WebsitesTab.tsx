@@ -15,8 +15,19 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
+import { api, ApiError } from '@/api/client';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -40,29 +51,33 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { pushToast } from '@/components/ui/toast';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { useSortableList } from '@/lib/sortable';
+import { useAuthContext } from '@/features/auth/useAuthContext';
+import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
+import { PAGE_SIZES, usePagedBookmarks } from '@/features/bookmarks/usePagedBookmarks';
+import { BookmarkCopyPicker } from '@/features/categories/BookmarkCopyPicker';
+import { CategoryFilter } from '@/features/categories/CategoryFilter';
+import { retainSelectedOption, tagOptions } from '@/features/selection/options';
+import { VisibilityBadge } from '@/features/visibility/VisibilityField';
+import { useApiData } from '@/hooks/useApiData';
+import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
+import { sameIdOrder, useSortableList } from '@/lib/sortable';
 import { cn } from '@/lib/utils';
-import { api, ApiError } from '@nav/api/client';
-import { pushToast } from '@nav/components/Toast';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
-import {
-  ConfirmStateDialog,
-  type ConfirmRequest,
-} from '@nav/features/bookmarks/ConfirmStateDialog';
-import { useBookmarkMutations } from '@nav/features/bookmarks/useBookmarkMutations';
-import { PAGE_SIZES, usePagedBookmarks } from '@nav/features/bookmarks/usePagedBookmarks';
-import { BookmarkCopyPicker } from '@nav/features/categories/BookmarkCopyPicker';
-import { CategoryFilter } from '@nav/features/categories/CategoryFilter';
-import { retainSelectedOption, tagOptions } from '@nav/features/selection/options';
-import { VisibilityBadge } from '@nav/features/visibility/VisibilityField';
-import { useApiData } from '@nav/hooks/useApiData';
 import { UNCATEGORIZED_SLUG } from '@shared/api/types';
 import { domainOf } from '@shared/search';
 
 import { AdminErrorAlert } from './AdminErrorAlert';
 
-const loadBookmarkForm = () => import('@nav/features/bookmarks/BookmarkForm');
+type ConfirmRequest = {
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  action: () => Promise<unknown>;
+};
+
+const loadBookmarkForm = () => import('@/features/bookmarks/BookmarkForm');
 const BookmarkForm = lazy(() =>
   loadBookmarkForm().then((module) => ({
     default: module.BookmarkForm,
@@ -81,12 +96,14 @@ function BookmarkRowIcon({ bookmark }: { bookmark: Bookmark }) {
 
   return (
     <ImageWithFallback
-      src={bookmark.iconUrl}
+      src={bookmarkIconSrc(bookmark)}
+      width={36}
+      height={36}
       className="size-10 shrink-0 rounded-lg border border-border/70 bg-card object-contain p-0.5"
       loading="lazy"
       fallback={
         <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-border/70 bg-muted text-xs font-semibold text-primary">
-          {domain.charAt(0).toUpperCase()}
+          {firstGlyph(bookmark.title || domain)}
         </span>
       }
     />
@@ -111,6 +128,7 @@ export function WebsitesTab() {
   const [pageSize, setPageSize] = useState<number>(20);
   const [editor, setEditor] = useState<Bookmark | 'new' | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmRequest | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
   const aliveRef = useRef(true);
   useEffect(() => {
@@ -194,17 +212,35 @@ export function WebsitesTab() {
     !page.loading;
 
   const pageRef = useRef(page);
-  pageRef.current = page;
   const scopeSignature = `${view}|${categorySlug ?? ''}|${effectiveCategoryOnly}|${page.page}|${pageSize}`;
   const scopeRef = useRef(scopeSignature);
-  scopeRef.current = scopeSignature;
+  const baselineOrderRef = useRef<number[] | null>(null);
+
+  useLayoutEffect(() => {
+    pageRef.current = page;
+    scopeRef.current = scopeSignature;
+  }, [page, scopeSignature]);
+
+  useEffect(() => {
+    baselineOrderRef.current = null;
+  }, [scopeSignature]);
 
   const handleOrderChange = useCallback(
     (nextIds: number[], { commit }: { commit: boolean }) => {
-      const previousIds = pageRef.current.items.map((item) => item.id);
+      const currentIds = pageRef.current.items.map((item) => item.id);
+      if (!baselineOrderRef.current) {
+        baselineOrderRef.current = currentIds;
+      }
       pageRef.current.setOrder(nextIds);
-      if (!commit) return;
+      if (!commit) {
+        if (sameIdOrder(nextIds, baselineOrderRef.current)) {
+          baselineOrderRef.current = null;
+        }
+        return;
+      }
 
+      const rollbackIds = baselineOrderRef.current;
+      baselineOrderRef.current = null;
       const requestScope = scopeRef.current;
       setSavingOrder(true);
       void api
@@ -219,7 +255,7 @@ export function WebsitesTab() {
             return;
           }
           if (!aliveRef.current || scopeRef.current !== requestScope) return;
-          pageRef.current.setOrder(previousIds);
+          pageRef.current.setOrder(rollbackIds);
           pushToast(error instanceof Error ? error.message : '排序更新失败', 'error');
         })
         .finally(() => {
@@ -478,6 +514,7 @@ export function WebsitesTab() {
             >
               {page.items.map((bookmark, index) => {
                 const active = !bookmark.deletedAt && !bookmark.archivedAt;
+                const rowBusy = mutations.pendingIds.has(bookmark.id);
                 const itemProps = canReorder ? sortable.getItemProps(bookmark.id) : undefined;
                 const handleProps = canReorder
                   ? sortable.getHandleProps(bookmark, index)
@@ -601,7 +638,7 @@ export function WebsitesTab() {
                             <BookmarkCopyPicker
                               bookmark={bookmark}
                               categories={categories ?? []}
-                              disabled={mutations.pendingIds.has(bookmark.id)}
+                              disabled={rowBusy}
                               onCopy={(categoryId) =>
                                 void mutations.copyToCategory(bookmark, categoryId)
                               }
@@ -609,6 +646,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() => setEditor(bookmark)}
                               onPointerEnter={() => void loadBookmarkForm()}
                               onFocus={() => void loadBookmarkForm()}
@@ -620,6 +658,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() =>
                                 setConfirmState({
                                   title: `归档「${bookmark.title}」？`,
@@ -638,6 +677,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() =>
                                 setConfirmState({
                                   title: `移入回收站「${bookmark.title}」？`,
@@ -658,6 +698,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() => void mutations.changeState(bookmark.id, 'restore')}
                               aria-label={`恢复：${bookmark.title}`}
                               title="从回收站恢复"
@@ -667,6 +708,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() =>
                                 setConfirmState({
                                   title: `永久删除「${bookmark.title}」？`,
@@ -687,6 +729,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() => void mutations.changeState(bookmark.id, 'restore')}
                               aria-label={`取消归档：${bookmark.title}`}
                               title="恢复到使用中"
@@ -696,6 +739,7 @@ export function WebsitesTab() {
                             <Button
                               variant="ghost"
                               size="icon-sm"
+                              disabled={rowBusy}
                               onClick={() => setEditor(bookmark)}
                               onPointerEnter={() => void loadBookmarkForm()}
                               onFocus={() => void loadBookmarkForm()}
@@ -797,7 +841,31 @@ export function WebsitesTab() {
         ) : null}
       </Suspense>
 
-      <ConfirmStateDialog state={confirmState} onClose={() => setConfirmState(null)} />
+      <ConfirmDialog
+        open={confirmState !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setConfirmState(null);
+        }}
+        title={confirmState?.title ?? ''}
+        description={confirmState?.description}
+        confirmLabel={confirmBusy ? '处理中…' : (confirmState?.confirmLabel ?? '确认')}
+        destructive={confirmState?.destructive ?? true}
+        busy={confirmBusy}
+        onConfirm={() => {
+          const action = confirmState?.action;
+          if (!action || confirmBusy) return;
+          setConfirmBusy(true);
+          void Promise.resolve()
+            .then(() => action())
+            .catch(() => {})
+            .finally(() => {
+              if (aliveRef.current) {
+                setConfirmBusy(false);
+                setConfirmState(null);
+              }
+            });
+        }}
+      />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import type { Bookmark, BookmarkInput } from '@shared/api/types';
 
 import { useEffect, useRef, useState } from 'react';
 
-import { api } from '@nav/api/client';
+import { api } from '@/api/client';
 
 export type BookmarkChange =
   | { kind: 'created' | 'updated' | 'copied' | 'archived' | 'restored'; bookmark: Bookmark }

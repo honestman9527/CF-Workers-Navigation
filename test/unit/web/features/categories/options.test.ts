@@ -2,14 +2,14 @@ import type { Category } from '@shared/api/types';
 
 import { expect, it } from 'vitest';
 
-import { descendantTotals } from '@nav/features/categories/tree';
+import { descendantTotals } from '@/features/categories/tree';
 import {
   categoryOptions,
   matchOption,
   retainSelectedOption,
   sortTagsByPopularity,
   tagOptions,
-} from '@nav/features/selection/options';
+} from '@/features/selection/options';
 
 const root: Category = {
   id: 1,

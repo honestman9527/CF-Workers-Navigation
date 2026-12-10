@@ -7,7 +7,6 @@ dist
 coverage
 .wrangler
 *.tsbuildinfo
-worker-configuration.d.ts
 
 # local configuration
 .dev.vars

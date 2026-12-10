@@ -1,7 +1,7 @@
 import { createRoute } from '@tanstack/react-router';
 
-import { NavigationPage } from '@nav/features/navigation/NavigationPage';
-import { parseNavigationSearch } from '@nav/features/navigation/search';
+import { NavigationPage } from '@/features/navigation/NavigationPage';
+import { parseNavigationSearch } from '@/features/navigation/search';
 
 import { rootRoute } from './__root';
 

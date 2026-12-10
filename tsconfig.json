@@ -1,14 +1,12 @@
 {
+  "extends": "./tsconfig.base.json",
   "compilerOptions": {
-    "baseUrl": ".",
+    "noEmit": true,
     "paths": {
-      "@/*": ["./src/web/*"]
+      "@/*": ["./src/web/*"],
+      "@shared": ["./src/shared/index.ts"],
+      "@shared/*": ["./src/shared/*"]
     }
   },
-  "files": [],
-  "references": [
-    { "path": "./tsconfig.shared.json" },
-    { "path": "./tsconfig.worker.json" },
-    { "path": "./tsconfig.web.json" }
-  ]
+  "files": []
 }

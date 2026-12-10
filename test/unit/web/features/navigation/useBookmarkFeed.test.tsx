@@ -4,16 +4,16 @@ import type { Bookmark, BookmarkPage } from '@shared/api/types';
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
+import { api } from '@/api/client';
 import {
   createBookmarkFeedCache,
   type BookmarkFeedCache,
-} from '@nav/features/navigation/bookmarkFeedCache';
-import { useBookmarkFeed } from '@nav/features/navigation/useBookmarkFeed';
+} from '@/features/navigation/bookmarkFeedCache';
+import { useBookmarkFeed } from '@/features/navigation/useBookmarkFeed';
 
 import { click, mount } from '../../render';
 
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/api/client', () => ({
   api: { getBookmarks: vi.fn(), searchBookmarks: vi.fn() },
   ApiError: class extends Error {},
 }));

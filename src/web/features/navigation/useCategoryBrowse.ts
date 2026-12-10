@@ -1,4 +1,4 @@
-import type { CategoryNode } from '@nav/features/categories/tree';
+import type { CategoryNode } from '@/features/categories/tree';
 
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -67,8 +67,12 @@ export function useCategoryBrowse(roots: CategoryNode[], ready: boolean) {
     (
       next: NavigationSearch | ((previous: NavigationSearch) => NavigationSearch),
       replace = false,
+      options?: { viewTransition?: boolean },
     ) => {
       remember();
+      const useViewTransition =
+        Boolean(options?.viewTransition) &&
+        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       return navigate({
         to: '/',
         search: (previous) =>
@@ -77,6 +81,7 @@ export function useCategoryBrowse(roots: CategoryNode[], ready: boolean) {
           ),
         replace,
         resetScroll: false,
+        viewTransition: useViewTransition,
       });
     },
     [navigate, remember],

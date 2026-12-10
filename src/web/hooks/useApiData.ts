@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { ApiError } from '@nav/api/client';
+import { ApiError } from '@/api/client';
 
 type UseApiDataOptions<T = unknown> = {
   /** 可选首屏水合初始值；提供时跳过首次挂载请求，refresh() 仍照常请求。 */

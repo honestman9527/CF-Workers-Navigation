@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 
-import { ApiError } from '@nav/api/client';
-import { pushToast } from '@nav/components/Toast';
-import { useAuthContext } from '@nav/features/auth/useAuthContext';
+import { ApiError } from '@/api/client';
+import { pushToast } from '@/components/ui/toast';
+import { useAuthContext } from '@/features/auth/useAuthContext';
 
 /** Handles the shared admin-session failure behavior for one-off actions. */
 export function handleAdminUnauthorized(

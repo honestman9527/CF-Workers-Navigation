@@ -2,14 +2,14 @@
 import { act } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@nav/api/client';
-import { TransferTab } from '@nav/features/admin/TransferTab';
+import { api } from '@/api/client';
+import { TransferTab } from '@/features/admin/TransferTab';
 
 import { buttonWithText, click, mount } from '../../render';
 
 const mocks = vi.hoisted(() => ({ auth: { logout: vi.fn() } }));
-vi.mock('@nav/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
-vi.mock('@nav/api/client', () => ({
+vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
+vi.mock('@/api/client', () => ({
   api: { importDataAuto: vi.fn() },
   ApiError: class extends Error {},
 }));

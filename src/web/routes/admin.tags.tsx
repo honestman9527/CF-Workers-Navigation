@@ -5,5 +5,5 @@ import { adminRoute } from './admin';
 export const adminTagsRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: '/tags',
-  component: lazyRouteComponent(() => import('@nav/features/admin/TagsTab'), 'TagsTab'),
+  component: lazyRouteComponent(() => import('@/features/admin/TagsTab'), 'TagsTab'),
 });

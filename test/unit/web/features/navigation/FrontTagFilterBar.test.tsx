@@ -4,7 +4,7 @@ import type { Tag } from '@shared/api/types';
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { FrontTagFilterBar } from '@nav/features/navigation/FrontTagFilterBar';
+import { FrontTagFilterBar } from '@/features/navigation/FrontTagFilterBar';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 

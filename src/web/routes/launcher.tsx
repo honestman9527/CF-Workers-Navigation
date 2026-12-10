@@ -1,6 +1,6 @@
 import { createRoute, redirect } from '@tanstack/react-router';
 
-import { legacyNavigationSearch } from '@nav/features/navigation/search';
+import { legacyNavigationSearch } from '@/features/navigation/search';
 
 import { rootRoute } from './__root';
 

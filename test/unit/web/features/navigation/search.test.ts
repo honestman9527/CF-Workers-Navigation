@@ -6,7 +6,7 @@ import {
   parseNavigationSearch,
   readSearchMode,
   saveSearchMode,
-} from '@nav/features/navigation/search';
+} from '@/features/navigation/search';
 
 beforeEach(() => localStorage.clear());
 

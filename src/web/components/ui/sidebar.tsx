@@ -83,6 +83,7 @@ function SidebarProvider({
   React.useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isSidebarToggleShortcut(event)) {
+        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
         event.preventDefault();
         toggleSidebar();
       }
@@ -161,14 +162,19 @@ function Sidebar({
   }
 
   if (isMobile) {
+    const { id } = props;
     return (
-      <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
+      <Sheet open={openMobile} onOpenChange={setOpenMobile}>
         <SheetContent
+          id={id}
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="w-[min(18rem,88vw)] bg-sidebar p-0 pt-(--safe-t) pb-[env(safe-area-inset-bottom)] text-sidebar-foreground"
+          className={cn(
+            'w-[min(18rem,88vw)] bg-sidebar p-0 pt-(--safe-t) pb-[env(safe-area-inset-bottom)] text-sidebar-foreground',
+            className,
+          )}
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
