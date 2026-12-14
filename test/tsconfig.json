@@ -7,6 +7,7 @@
   },
   "include": [
     "./worker/**/*.ts",
+    "./unit/worker/**/*.test.ts",
     "./apply-migrations.ts",
     "./env.d.ts",
     "../src/worker/**/*.ts",

@@ -28,11 +28,13 @@ import { faviconUrlFor, fetchBookmarkMetadata } from '../metadata';
 import { bookmarks } from '../schema';
 import { getBookmarkCreateSettings, getFaviconSettings } from '../settings';
 import { slugify } from '../slug';
+import { normalizeUrl } from '../url';
 import { stripControlCharacters } from '../validation';
 import {
   joinedBookmarkEffectiveVisibility,
   joinedCategoryEffectiveVisibility,
   publicBookmarkCondition,
+  solidifyVisibility,
 } from '../visibility';
 import { bookmarkTagStatements } from './bookmark-tags';
 import { assertCategoryExists } from './categories';
@@ -70,18 +72,7 @@ export type BookmarkWrite = {
   tags?: string[];
 };
 
-export function normalizeUrl(raw: string): string {
-  try {
-    const parsed = new URL(raw.trim());
-    parsed.hash = '';
-    parsed.protocol = parsed.protocol.toLowerCase();
-    parsed.hostname = parsed.hostname.toLowerCase();
-    if (parsed.pathname.length > 1) parsed.pathname = parsed.pathname.replace(/\/+$/, '');
-    return parsed.toString();
-  } catch {
-    return raw.trim().toLowerCase().replace(/\/$/, '');
-  }
-}
+export { normalizeUrl };
 
 function parseTags(raw: string): string[] {
   try {
@@ -161,7 +152,8 @@ function buildFilter(filter: BookmarkFilter, authed: boolean) {
   const untaggedCondition = filter.untagged
     ? sql`AND NOT EXISTS (SELECT 1 FROM bookmark_tags empty_bt WHERE empty_bt.bookmark_id = b.id)`
     : sql``;
-  return sql`${authed ? sql`` : sql`AND ${publicBookmarkCondition}`} AND ${viewCondition(filter.view ?? 'active')} ${tagCondition} ${untaggedCondition} ${categoryCondition}`;
+  const publicCondition = publicBookmarkCondition('b');
+  return sql`${authed ? sql`` : sql`AND ${publicCondition}`} AND ${viewCondition(filter.view ?? 'active')} ${tagCondition} ${untaggedCondition} ${categoryCondition}`;
 }
 
 /** 分页计数只扫描筛选所需的表，避免列表投影的标签连接与聚合。 */
@@ -186,7 +178,7 @@ const searchCountFrom = sql`
 
 const bookmarkColumns = sql`
     b.visibility,
-    ${joinedBookmarkEffectiveVisibility} AS effective_visibility,
+    ${joinedBookmarkEffectiveVisibility({ bookmark: 'b', category: 'c', parent: 'cp' })} AS effective_visibility,
     b.id, b.title, b.url, b.description, b.icon_url, b.sort_order,
     b.archived_at, b.deleted_at, b.created_at, b.updated_at,
     b.category_id, c.name AS category_name, c.slug AS category_slug,
@@ -624,7 +616,7 @@ export async function copyBookmark(
     targetCategoryId !== null
       ? db
           .all<{ id: number; effectiveVisibility: Visibility }>(sql`
-            SELECT c.id, ${joinedCategoryEffectiveVisibility} AS effectiveVisibility
+            SELECT c.id, ${joinedCategoryEffectiveVisibility({ category: 'c', parent: 'cp' })} AS effectiveVisibility
             FROM categories c
             LEFT JOIN categories cp ON cp.id = c.parent_id
             WHERE c.id = ${targetCategoryId}
@@ -637,10 +629,11 @@ export async function copyBookmark(
     assertNotDuplicate(db, source.url, targetCategoryId),
     nextBookmarkSortOrder(db, targetCategoryId),
   ]);
-  const visibility: Visibility =
-    source.effectiveVisibility === 'private' && targetEffectiveVisibility !== 'private'
-      ? 'private'
-      : source.visibility;
+  const visibility = solidifyVisibility({
+    currentVisibility: source.visibility,
+    sourceEffectiveVisibility: source.effectiveVisibility,
+    targetParentEffectiveVisibility: targetEffectiveVisibility,
+  });
 
   const write = db
     .insert(bookmarks)

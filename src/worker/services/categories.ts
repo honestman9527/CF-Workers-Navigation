@@ -11,8 +11,10 @@ import { getDefaultVisibility } from '../settings';
 import { slugify } from '../slug';
 import {
   joinedCategoryEffectiveVisibility,
+  joinedPublicBookmarkCondition,
   joinedPublicCategoryCondition,
-  privateCategoryIds,
+  solidifyBookmarkVisibilitySql,
+  solidifyCategoryVisibilitySql,
 } from '../visibility';
 import { ServiceError } from './errors';
 import { batchUpdateSortOrders } from './reorder';
@@ -68,12 +70,17 @@ function normalizeName(input: string | undefined, label: string): string {
   return name;
 }
 
-function categorySelect(authed = true) {
+export function categorySelect(authed = true) {
+  const publicCountCondition = joinedPublicBookmarkCondition({
+    bookmark: 'b',
+    category: 'c',
+    parent: 'cp',
+  });
   return sql`
     SELECT c.visibility,
-      ${joinedCategoryEffectiveVisibility} AS effective_visibility,
+      ${joinedCategoryEffectiveVisibility({ category: 'c', parent: 'cp' })} AS effective_visibility,
       c.id, c.parent_id, c.system_key, c.name, c.slug, c.icon, c.sort_order,
-      COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND b.visibility = 'public'`} THEN 1 END) AS bookmark_count
+      COUNT(CASE WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL ${authed ? sql`` : sql`AND ${publicCountCondition}`} THEN 1 END) AS bookmark_count
     FROM categories c
     LEFT JOIN categories cp ON cp.id = c.parent_id
     LEFT JOIN bookmarks b ON b.category_id = c.id
@@ -91,9 +98,10 @@ async function getCategoryDto(db: Db, id: number): Promise<CategoryDto> {
 }
 
 export async function listCategories(db: Db, authed: boolean): Promise<CategoryDto[]> {
+  const publicCategoryCondition = joinedPublicCategoryCondition({ category: 'c', parent: 'cp' });
   const rows = await db.all<CategoryRow>(sql`
     ${categorySelect(authed)}
-    ${authed ? sql`` : sql`WHERE ${joinedPublicCategoryCondition}`}
+    ${authed ? sql`` : sql`WHERE ${publicCategoryCondition}`}
     GROUP BY c.id
     ORDER BY c.sort_order, c.name COLLATE NOCASE, c.id
   `);
@@ -273,14 +281,14 @@ export async function deleteCategory(db: Db, id: number): Promise<void> {
       .set({
         parentId: sql`(SELECT parent_id FROM categories WHERE id = ${id})`,
         sortOrder: sql`${categories.sortOrder} + COALESCE((SELECT MAX(sort_order) + 1 FROM categories WHERE parent_id IS (SELECT parent_id FROM categories WHERE id = ${id})), 0)`,
-        visibility: sql`CASE WHEN ${categories.id} IN ${privateCategoryIds} THEN 'private' ELSE ${categories.visibility} END`,
+        visibility: solidifyCategoryVisibilitySql(categories.id, categories.visibility),
         updatedAt: sql`CURRENT_TIMESTAMP`,
       })
       .where(eq(categories.parentId, id)),
     db.update(bookmarks).set({
       categoryId: null,
       deletedAt: sql`CURRENT_TIMESTAMP`,
-      visibility: sql`CASE WHEN ${bookmarks.categoryId} IN ${privateCategoryIds} THEN 'private' ELSE ${bookmarks.visibility} END`,
+      visibility: solidifyBookmarkVisibilitySql(bookmarks.categoryId, bookmarks.visibility),
       updatedAt: sql`CURRENT_TIMESTAMP`,
     }).where(sql`
         ${bookmarks.categoryId} = ${id}
@@ -297,7 +305,7 @@ export async function deleteCategory(db: Db, id: number): Promise<void> {
       .set({
         categoryId: null,
         sortOrder: sql`${bookmarks.sortOrder} + COALESCE((SELECT MAX(sort_order) + 1 FROM bookmarks WHERE category_id IS NULL), 0)`,
-        visibility: sql`CASE WHEN ${bookmarks.categoryId} IN ${privateCategoryIds} THEN 'private' ELSE ${bookmarks.visibility} END`,
+        visibility: solidifyBookmarkVisibilitySql(bookmarks.categoryId, bookmarks.visibility),
         updatedAt: sql`CURRENT_TIMESTAMP`,
       })
       .where(eq(bookmarks.categoryId, id)),

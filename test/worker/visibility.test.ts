@@ -2,7 +2,11 @@ import type { Bookmark, BookmarkPage, Category, Tag } from '../../src/shared/api
 import type { TransferData } from '../../src/worker/transfer/types';
 
 import { env, exports } from 'cloudflare:workers';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
 import { beforeEach, describe, expect, it } from 'vitest';
+
+import { categorySelect } from '../../src/worker/services/categories';
 
 const base = 'https://example.com/api/v1';
 const admin = { Authorization: 'Bearer dev-password', 'Content-Type': 'application/json' };
@@ -113,6 +117,19 @@ describe('mixed visibility', () => {
       bookmarkCount: 1,
       effectiveVisibility: 'public',
     });
+    // 即使不附加外层 WHERE，公开分类投影自身的 bookmark_count 也必须排除私有分类及私有祖先下的公开书签
+    const db = drizzle(env.DB);
+    const rawGuestProjection = await db.all<{ id: number; bookmark_count: number }>(sql`
+      ${categorySelect(false)}
+      GROUP BY c.id
+    `);
+    const countById = new Map(
+      rawGuestProjection.map((row) => [row.id, Number(row.bookmark_count)]),
+    );
+    expect(countById.get(f.open.id)).toBe(1);
+    expect(countById.get(f.hidden.id)).toBe(0);
+    expect(countById.get(f.child.id)).toBe(0);
+    expect(countById.get(f.grandchild.id)).toBe(0);
     const tags = await (await request('/tags')).json<Tag[]>();
     expect(tags.map((tag) => [tag.name, tag.bookmarkCount])).toEqual([['Shared', 1]]);
     for (const [filter, expected] of [

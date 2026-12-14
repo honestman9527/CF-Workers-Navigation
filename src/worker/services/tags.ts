@@ -45,11 +45,16 @@ function tagSelect(authed = true) {
       LEFT JOIN bookmarks b ON b.id = bt.bookmark_id
     `;
   }
+  const publicBookmark = joinedPublicBookmarkCondition({
+    bookmark: 'b',
+    category: 'c',
+    parent: 'cp',
+  });
   return sql`
     SELECT t.id, t.name, t.slug,
       COUNT(CASE
         WHEN b.id IS NOT NULL AND b.deleted_at IS NULL AND b.archived_at IS NULL
-          AND ${joinedPublicBookmarkCondition}
+          AND ${publicBookmark}
         THEN 1
       END) AS bookmark_count
     FROM tags t
