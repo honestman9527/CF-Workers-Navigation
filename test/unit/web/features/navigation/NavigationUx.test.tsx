@@ -754,3 +754,74 @@ it('命令面板支持检索「图标视图」及旧别名「紧凑」切换至�
   await click(aliasOption);
   expect(store.get(viewDensityAtom)).toBe('compact');
 });
+
+it('壁纸激活状态下仅顶栏与侧栏保留磨砂模糊，主工作区静态大卡片与分类分组容器不叠加二次 backdrop-filter', async () => {
+  const store = createStore();
+  app = await mount(<Host store={store} />);
+  expect(document.documentElement.classList.contains('has-background')).toBe(true);
+
+  const header = app.container.querySelector<HTMLElement>('header')!;
+  const sidebar = app.container.querySelector<HTMLElement>('#front-sidebar')!;
+  const searchPanel = app.container.querySelector<HTMLElement>('search')!;
+  const groupSection = app.container.querySelector<HTMLElement>('#section-category-common')!;
+
+  expect(header.classList.contains('glass-surface')).toBe(true);
+  expect(sidebar.classList.contains('glass-surface')).toBe(true);
+  expect(searchPanel.classList.contains('glass-surface')).toBe(false);
+  expect(groupSection.classList.contains('glass-surface')).toBe(false);
+});
+
+it('视图密度、搜索模式与主题切换完成后键盘焦点稳定保留在有效触发控件或主内容锚点', async () => {
+  vi.useRealTimers();
+  const startViewTransition = vi.fn((arg: { update: () => void; types?: string[] }) => {
+    arg.update();
+    return { finished: Promise.resolve() };
+  });
+  Object.defineProperty(document, 'startViewTransition', {
+    configurable: true,
+    value: startViewTransition,
+  });
+
+  try {
+    const store = createStore();
+    store.set(viewDensityAtom, 'comfortable');
+    app = await mount(<Host store={store} />);
+
+    // 卡片/图标视图密度切换：触发原生 fade 类型且保留有效焦点
+    const compactBtn = app.container.querySelector<HTMLButtonElement>('[aria-label="图标视图"]')!;
+    compactBtn.focus();
+    await click(compactBtn);
+    expect(store.get(viewDensityAtom)).toBe('compact');
+    expect(document.activeElement).toBe(compactBtn);
+    expect(startViewTransition.mock.calls.at(-1)?.[0]).toMatchObject({ types: ['fade'] });
+
+    // 搜索模式切换：焦点保留在触发按钮（不丢失到 body）
+    const webModeBtn = buttonWithText(app.container, '网页');
+    webModeBtn.focus();
+    await click(webModeBtn);
+    expect(route.search.mode).toBe('web');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBeNull();
+
+    // 明暗主题切换：触发原生 ripple 类型且不挂根元素 data-vt-kind，焦点停留在有效控件上
+    const trigger = app.container.querySelector<HTMLButtonElement>(
+      '[aria-label="外观与主题设置"]',
+    )!;
+    await click(trigger);
+    const popover = document.querySelector<HTMLElement>(
+      '[data-slot="popover-content"][aria-label="外观与主题设置"]',
+    )!;
+    const darkRadio = [...popover.querySelectorAll<HTMLElement>('[role="radio"]')].find((el) =>
+      el.textContent?.includes('暗色'),
+    )!;
+    darkRadio.focus();
+    await click(darkRadio);
+    expect(store.get(themeAtom)).toBe('dark');
+    expect(document.documentElement.dataset.vtKind).toBeUndefined();
+    expect(startViewTransition.mock.calls.at(-1)?.[0]).toMatchObject({ types: ['ripple'] });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).not.toBeNull();
+  } finally {
+    delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
+  }
+});

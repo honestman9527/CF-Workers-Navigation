@@ -369,7 +369,12 @@ export function SettingsTab() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-7">
       <div>
-        <h1 className="font-display text-3xl font-semibold tracking-tight">设置</h1>
+        <h1
+          tabIndex={-1}
+          className="font-display text-3xl font-semibold tracking-tight outline-none"
+        >
+          设置
+        </h1>
         <p className="mt-2 text-sm text-muted-foreground">
           管理访问权限、背景图片、网站图标与网页搜索引擎。
         </p>

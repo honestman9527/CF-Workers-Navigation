@@ -3,6 +3,8 @@ import type { CategoryNode } from '@/features/categories/tree';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { canUseViewTransition, ensureValidFocus } from '@/lib/viewTransition';
+
 import { categoryPath, categorySectionId, findDefaultRoot } from './categoryBrowse';
 import {
   parseNavigationSearch,
@@ -67,13 +69,15 @@ export function useCategoryBrowse(roots: CategoryNode[], ready: boolean) {
     (
       next: NavigationSearch | ((previous: NavigationSearch) => NavigationSearch),
       replace = false,
-      options?: { viewTransition?: boolean },
+      options?: { viewTransition?: boolean; focusFallback?: HTMLElement | null },
     ) => {
       remember();
-      const useViewTransition =
-        Boolean(options?.viewTransition) &&
-        !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      return navigate({
+      const previousActive =
+        typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+      const useViewTransition = Boolean(options?.viewTransition) && canUseViewTransition();
+      const navPromise = navigate({
         to: '/',
         search: (previous) =>
           parseNavigationSearch(
@@ -83,6 +87,12 @@ export function useCategoryBrowse(roots: CategoryNode[], ready: boolean) {
         resetScroll: false,
         viewTransition: useViewTransition,
       });
+      if (options?.viewTransition) {
+        void Promise.resolve(navPromise).finally(() => {
+          ensureValidFocus([previousActive, options.focusFallback]);
+        });
+      }
+      return navPromise;
     },
     [navigate, remember],
   );

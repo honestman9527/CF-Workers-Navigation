@@ -311,7 +311,12 @@ export function WebsitesTab() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">书签管理</h1>
+        <h1
+          tabIndex={-1}
+          className="font-display text-3xl font-semibold tracking-tight outline-none"
+        >
+          书签管理
+        </h1>
         <p className="text-sm leading-6 text-muted-foreground">
           查看和整理全部书签，包括使用中、已归档及回收站中的书签。
         </p>
@@ -334,7 +339,7 @@ export function WebsitesTab() {
       {categoriesLoading ? <p className="text-sm text-muted-foreground">分类加载中…</p> : null}
       {tagsLoading ? <p className="text-sm text-muted-foreground">标签加载中…</p> : null}
 
-      <div className="glass-surface flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-soft">
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-soft">
         <ToggleGroup
           aria-label="状态筛选"
           value={[view]}
@@ -464,7 +469,7 @@ export function WebsitesTab() {
       ) : (
         <div
           ref={canReorder ? sortable.setMarkerRef : undefined}
-          className="glass-surface relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft"
+          className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft"
         >
           {canReorder ? (
             <p role="status" className="sr-only">
@@ -815,7 +820,7 @@ export function WebsitesTab() {
           editor !== null ? (
             <p
               role="status"
-              className="glass-surface fixed right-4 bottom-4 z-50 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
+              className="glass-surface overlay-enter fixed right-4 bottom-4 z-50 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
             >
               正在打开编辑器…
             </p>

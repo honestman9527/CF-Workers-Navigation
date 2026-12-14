@@ -16,7 +16,7 @@ export function FrontButton({
         tone === 'primary'
           ? 'bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover'
           : tone === 'subtle'
-            ? 'glass-surface border border-border bg-card text-foreground shadow-2xs hover:border-border-strong hover:bg-secondary/90'
+            ? 'border border-border bg-card text-foreground shadow-2xs hover:border-border-strong hover:bg-secondary/90'
             : tone === 'danger'
               ? 'bg-destructive/12 text-destructive hover:bg-destructive/20'
               : 'text-muted-foreground hover:bg-secondary hover:text-foreground',

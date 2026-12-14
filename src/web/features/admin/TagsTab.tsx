@@ -115,7 +115,12 @@ export function TagsTab() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">标签管理</h1>
+        <h1
+          tabIndex={-1}
+          className="font-display text-3xl font-semibold tracking-tight outline-none"
+        >
+          标签管理
+        </h1>
         <p className="text-sm leading-6 text-muted-foreground">
           标签是细粒度的书签标注。合并会把源标签的关联书签全部改指到目标标签，适合整理近义标签。
         </p>

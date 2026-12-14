@@ -443,7 +443,12 @@ export function CategoriesTab() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">分类管理</h1>
+        <h1
+          tabIndex={-1}
+          className="font-display text-3xl font-semibold tracking-tight outline-none"
+        >
+          分类管理
+        </h1>
         <p className="text-sm leading-6 text-muted-foreground">
           分类是书签的树形归属；内置「常用」分类不可删除或降级为子分类。删除普通分类后子分类自动上移一级，内含书签转为未分类（与未分类同网址的书签将自动移入回收站）。书签数统计为「直属
           / 含子类总数」。

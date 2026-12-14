@@ -78,14 +78,10 @@ export function ThemePalettePanel({
 
   function handleThemeChange(value: unknown) {
     if (typeof value !== 'string' || !isTheme(value)) return;
-    if (originRef?.current) {
-      runViewTransition(() => setTheme(value), {
-        kind: 'ripple',
-        origin: originRef.current,
-      });
-    } else {
-      setTheme(value);
-    }
+    runViewTransition(() => setTheme(value), {
+      kind: originRef?.current ? 'ripple' : 'fade',
+      origin: originRef?.current,
+    });
   }
 
   return (

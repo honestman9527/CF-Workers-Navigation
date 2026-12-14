@@ -807,7 +807,7 @@ export function BookmarkSection({
         root?.slug ?? (selectedSlug === 'uncategorized' ? selectedSlug : undefined),
       )}
       aria-label={searching ? '站内搜索结果' : title}
-      className="glass-surface rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-6"
+      className="rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-6"
     >
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2.5">

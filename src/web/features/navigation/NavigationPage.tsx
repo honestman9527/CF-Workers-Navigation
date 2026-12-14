@@ -55,7 +55,7 @@ import {
   isSidebarToggleShortcut,
 } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
-import { runViewTransition } from '@/lib/viewTransition';
+import { canUseViewTransition, ensureValidFocus, runViewTransition } from '@/lib/viewTransition';
 import {
   buildSearchUrl,
   DEFAULT_SEARCH_ENGINES,
@@ -320,12 +320,20 @@ function NavigationSurface() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editor, pendingTrash, commandOpen, drawerOpen, toggleSidebar]);
 
+  const previousModeRef = useRef(mode);
+  useEffect(() => {
+    if (previousModeRef.current === mode) return;
+    previousModeRef.current = mode;
+    ensureValidFocus();
+  }, [mode]);
+
   function selectCategory(category?: string) {
     void browse.selectCategory(category, draft);
   }
-  function selectMode(next: SearchMode) {
+  function selectMode(next: SearchMode, trigger?: HTMLElement | null) {
     void update({ ...search, mode: next, q: draft.trim() || undefined }, false, {
       viewTransition: true,
+      focusFallback: trigger,
     });
   }
   function clearSearch() {
@@ -462,12 +470,12 @@ function NavigationSurface() {
     void navigate({
       to: '/login',
       search: { redirect: window.location.pathname + window.location.search },
-      viewTransition: true,
+      viewTransition: canUseViewTransition(),
     });
   }, [navigate, setBootstrapSnapshot]);
   const goAdmin = useCallback(() => {
     setBootstrapSnapshot(null);
-    void navigate({ to: '/admin', viewTransition: true });
+    void navigate({ to: '/admin', viewTransition: canUseViewTransition() });
   }, [navigate, setBootstrapSnapshot]);
 
   return (
@@ -822,8 +830,11 @@ function NavigationSurface() {
                   aria-label="卡片视图"
                   aria-pressed={density === 'comfortable'}
                   title="卡片视图"
-                  onClick={() =>
-                    runViewTransition(() => setDensity('comfortable'), { kind: 'fade' })
+                  onClick={(event) =>
+                    runViewTransition(() => setDensity('comfortable'), {
+                      kind: 'fade',
+                      focusFallback: event.currentTarget,
+                    })
                   }
                   className={cn(
                     'min-h-9 gap-1.5 rounded-lg px-2.5 text-xs',
@@ -839,7 +850,12 @@ function NavigationSurface() {
                   aria-label="图标视图"
                   aria-pressed={density === 'compact'}
                   title="图标视图"
-                  onClick={() => runViewTransition(() => setDensity('compact'), { kind: 'fade' })}
+                  onClick={(event) =>
+                    runViewTransition(() => setDensity('compact'), {
+                      kind: 'fade',
+                      focusFallback: event.currentTarget,
+                    })
+                  }
                   className={cn(
                     'min-h-9 gap-1.5 rounded-lg px-2.5 text-xs',
                     density === 'compact'
@@ -882,7 +898,7 @@ function NavigationSurface() {
 
           <search
             aria-label="搜索书签或网页"
-            className="glass-surface mb-6 block rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-6"
+            className="mb-6 block rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-6"
           >
             <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
               <div
@@ -899,7 +915,7 @@ function NavigationSurface() {
                   <FrontButton
                     key={value}
                     aria-pressed={mode === value}
-                    onClick={() => selectMode(value)}
+                    onClick={(event) => selectMode(value, event.currentTarget)}
                     className={cn(
                       'min-h-9 rounded-lg px-4 text-xs sm:text-sm',
                       mode === value
@@ -1179,7 +1195,7 @@ function NavigationSurface() {
           fallback={
             <p
               role="status"
-              className="glass-surface fixed right-4 bottom-4 z-50 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
+              className="glass-surface overlay-enter fixed right-4 bottom-4 z-50 rounded-xl border border-border bg-popover p-4 text-sm shadow-lg"
             >
               正在打开编辑器…
             </p>

@@ -8,6 +8,7 @@ import { api } from '@/api/client';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuthContext } from '@/features/auth/useAuthContext';
 import { useApiData } from '@/hooks/useApiData';
+import { canUseViewTransition } from '@/lib/viewTransition';
 
 import { AdminErrorAlert } from './AdminErrorAlert';
 
@@ -63,7 +64,7 @@ function StatCards({
   return (
     <section
       aria-label="书签统计"
-      className="glass-surface grid overflow-hidden rounded-2xl border border-border bg-card shadow-soft lg:grid-cols-[1fr_2fr]"
+      className="grid overflow-hidden rounded-2xl border border-border bg-card shadow-soft lg:grid-cols-[1fr_2fr]"
     >
       <div className="flex flex-col justify-center border-b border-border p-6 sm:p-8 lg:border-r lg:border-b-0">
         <Bookmark className="mb-5 size-6 text-primary" />
@@ -116,13 +117,18 @@ export function OverviewTab() {
   });
 
   function go(to: '/admin/categories' | '/admin/tags' | '/admin/websites') {
-    void navigate({ to, viewTransition: true });
+    void navigate({ to, viewTransition: canUseViewTransition() });
   }
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
-        <h1 className="font-display text-3xl font-semibold tracking-tight">概览</h1>
+        <h1
+          tabIndex={-1}
+          className="font-display text-3xl font-semibold tracking-tight outline-none"
+        >
+          概览
+        </h1>
         <p className="text-sm leading-6 text-muted-foreground">
           书签柜的整体规模一览。分类、标签与书签的整理入口在对应侧栏。
         </p>
@@ -144,7 +150,7 @@ export function OverviewTab() {
           type="button"
           onClick={() => go('/admin/websites')}
           style={{ '--sibling-index': 1 } as CSSProperties}
-          className="glass-surface card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
+          className="card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
         >
           <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
             <Globe aria-hidden="true" className="size-5" />
@@ -160,7 +166,7 @@ export function OverviewTab() {
           type="button"
           onClick={() => go('/admin/categories')}
           style={{ '--sibling-index': 2 } as CSSProperties}
-          className="glass-surface card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
+          className="card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
         >
           <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
             <FolderTree aria-hidden="true" className="size-5" />
@@ -176,7 +182,7 @@ export function OverviewTab() {
           type="button"
           onClick={() => go('/admin/tags')}
           style={{ '--sibling-index': 3 } as CSSProperties}
-          className="glass-surface card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
+          className="card-stagger-enter flex cursor-pointer items-center gap-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft transition-[transform,border-color,box-shadow] duration-200 hover:border-primary/45 hover:shadow-md motion-safe:hover:-translate-y-0.5 sm:p-6"
         >
           <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
             <Tags aria-hidden="true" className="size-5" />
