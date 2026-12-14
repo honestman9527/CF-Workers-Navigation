@@ -1,10 +1,14 @@
-import type { Settings, Visibility } from '../../shared/api/types';
 import type {
   Bookmark as BookmarkDto,
   BookmarkListOptions,
   BookmarkPage,
   BookmarkView,
+  FaviconPreview,
+  MetadataPreview,
+  Visibility,
 } from '../../shared/api/types';
+import type { IconProxySigner } from '../icon-proxy';
+import type { FaviconOpts } from '../metadata/types';
 import type { Db } from '../types';
 
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -19,8 +23,10 @@ import {
   encodeManualListCursor,
   encodeSearchCursor,
 } from '../cursor';
+import { attachBookmarkIconProxies, attachBookmarkIconProxy } from '../icon-proxy';
+import { faviconUrlFor, fetchBookmarkMetadata } from '../metadata';
 import { bookmarks } from '../schema';
-import { getDefaultVisibility } from '../settings';
+import { getBookmarkCreateSettings, getFaviconSettings } from '../settings';
 import { slugify } from '../slug';
 import { stripControlCharacters } from '../validation';
 import {
@@ -245,10 +251,16 @@ async function queryRows(
   `);
 }
 
+function resolveFaviconOpts(db: Db, preloaded?: FaviconOpts): Promise<FaviconOpts> {
+  return preloaded ? Promise.resolve(preloaded) : getFaviconSettings(db);
+}
+
 export async function listBookmarks(
   db: Db,
   options: BookmarkListOptions = {},
   authed: boolean,
+  iconSigner: IconProxySigner,
+  preloadedFaviconOpts?: FaviconOpts,
 ): Promise<BookmarkPage> {
   const limit = Math.min(Math.max(options.limit ?? 24, 1), 100);
   const manualOrder = usesManualOrder(options);
@@ -256,10 +268,10 @@ export async function listBookmarks(
     ? sql`ORDER BY b.sort_order ASC, b.id ASC`
     : sql`ORDER BY b.created_at DESC, b.id DESC`;
 
-  // 分页模式（携带 offset）：并行执行列表与计数查询，减少一次 RTT，游标置空。
+  // 分页模式（携带 offset）：并行执行列表、计数与图标代理配置读取，减少串行 RTT，游标置空。
   if (options.offset !== undefined) {
     const condition = buildFilter(options, authed);
-    const [rows, total] = await Promise.all([
+    const [rows, total, faviconOpts] = await Promise.all([
       db.all<BookmarkRow>(sql`
         WITH bookmark_page AS MATERIALIZED (
           SELECT b.id FROM bookmarks b
@@ -272,13 +284,25 @@ export async function listBookmarks(
         ${orderBy}
       `),
       countByFilter(db, condition, listCountFrom),
+      resolveFaviconOpts(db, preloadedFaviconOpts),
     ]);
-    return { items: rows.map(toDto), nextCursor: null, total };
+    return {
+      items: await attachBookmarkIconProxies(iconSigner, rows.map(toDto), faviconOpts),
+      nextCursor: null,
+      total,
+    };
   }
 
-  const rows = await queryRows(db, { ...options, limit }, authed);
+  const [rows, faviconOpts] = await Promise.all([
+    queryRows(db, { ...options, limit }, authed),
+    resolveFaviconOpts(db, preloadedFaviconOpts),
+  ]);
   const hasMore = rows.length > limit;
-  const items = (hasMore ? rows.slice(0, limit) : rows).map(toDto);
+  const items = await attachBookmarkIconProxies(
+    iconSigner,
+    (hasMore ? rows.slice(0, limit) : rows).map(toDto),
+    faviconOpts,
+  );
   const last = rows[limit - 1];
   return {
     items,
@@ -309,6 +333,8 @@ export async function searchBookmarks(
   query: string,
   options: BookmarkListOptions = {},
   authed: boolean,
+  iconSigner: IconProxySigner,
+  preloadedFaviconOpts?: FaviconOpts,
 ): Promise<BookmarkPage> {
   const ftsQuery = buildFtsQuery(query);
   if (!ftsQuery) {
@@ -319,9 +345,9 @@ export async function searchBookmarks(
   const limit = Math.min(Math.max(options.limit ?? 24, 1), 100);
   const condition = buildFilter(options, authed);
 
-  // 分页模式（携带 offset）：并行执行搜索与计数查询，游标置空。
+  // 分页模式（携带 offset）：并行执行搜索、计数与图标代理配置读取，游标置空。
   if (options.offset !== undefined) {
-    const [rows, total] = await Promise.all([
+    const [rows, total, faviconOpts] = await Promise.all([
       db.all<SearchRow>(sql`
         WITH bookmark_page AS MATERIALIZED (
           SELECT b.id, bookmarks_fts.rank AS rank
@@ -335,28 +361,40 @@ export async function searchBookmarks(
         ORDER BY page.rank ASC, b.id DESC
       `),
       countByFilter(db, sql`AND bookmarks_fts MATCH ${ftsQuery} ${condition}`, searchCountFrom),
+      resolveFaviconOpts(db, preloadedFaviconOpts),
     ]);
-    return { items: rows.map(toDto), nextCursor: null, total };
+    return {
+      items: await attachBookmarkIconProxies(iconSigner, rows.map(toDto), faviconOpts),
+      nextCursor: null,
+      total,
+    };
   }
 
   const cursor = decodeSearchCursor(options.cursor);
   const cursorCondition = cursor
     ? sql`AND (bookmarks_fts.rank > ${cursor.rank} OR (bookmarks_fts.rank = ${cursor.rank} AND b.id < ${cursor.id}))`
     : sql``;
-  const rows = await db.all<SearchRow>(sql`
-    WITH bookmark_page AS MATERIALIZED (
-      SELECT b.id, bookmarks_fts.rank AS rank
-      ${searchCountFrom}
-      WHERE bookmarks_fts MATCH ${ftsQuery} ${condition} ${cursorCondition}
-      ORDER BY bookmarks_fts.rank ASC, b.id DESC
-      LIMIT ${limit + 1}
-    )
-    ${searchSelect}
-    GROUP BY b.id
-    ORDER BY page.rank ASC, b.id DESC
-  `);
+  const [rows, faviconOpts] = await Promise.all([
+    db.all<SearchRow>(sql`
+      WITH bookmark_page AS MATERIALIZED (
+        SELECT b.id, bookmarks_fts.rank AS rank
+        ${searchCountFrom}
+        WHERE bookmarks_fts MATCH ${ftsQuery} ${condition} ${cursorCondition}
+        ORDER BY bookmarks_fts.rank ASC, b.id DESC
+        LIMIT ${limit + 1}
+      )
+      ${searchSelect}
+      GROUP BY b.id
+      ORDER BY page.rank ASC, b.id DESC
+    `),
+    resolveFaviconOpts(db, preloadedFaviconOpts),
+  ]);
   const hasMore = rows.length > limit;
-  const items = (hasMore ? rows.slice(0, limit) : rows).map(toDto);
+  const items = await attachBookmarkIconProxies(
+    iconSigner,
+    (hasMore ? rows.slice(0, limit) : rows).map(toDto),
+    faviconOpts,
+  );
   const last = rows[limit - 1];
   return {
     items,
@@ -364,10 +402,61 @@ export async function searchBookmarks(
   };
 }
 
-export async function getBookmark(db: Db, id: number, authed: boolean): Promise<BookmarkDto> {
+async function getRawBookmark(db: Db, id: number, authed: boolean): Promise<BookmarkDto> {
   const [row] = await queryRows(db, { view: authed ? 'all' : 'active', id }, authed);
   if (!row) throw new ServiceError(404, 'not_found', 'Bookmark not found');
   return toDto(row);
+}
+
+export async function getBookmark(
+  db: Db,
+  id: number,
+  authed: boolean,
+  iconSigner: IconProxySigner,
+  preloadedFaviconOpts?: FaviconOpts,
+): Promise<BookmarkDto> {
+  const [bookmark, faviconOpts] = await Promise.all([
+    getRawBookmark(db, id, authed),
+    resolveFaviconOpts(db, preloadedFaviconOpts),
+  ]);
+  return attachBookmarkIconProxy(iconSigner, bookmark, faviconOpts);
+}
+
+export async function previewBookmarkMetadata(
+  db: Db,
+  url: string,
+  iconSigner: IconProxySigner,
+): Promise<MetadataPreview> {
+  const faviconOpts = await getFaviconSettings(db);
+  const result = await fetchBookmarkMetadata(url, faviconOpts);
+  const iconProxyUrl = await iconSigner.sign({
+    pageUrl: url,
+    iconUrl: result.metadata.iconUrl,
+    scope: 'private',
+    faviconOpts,
+  });
+  return { ...result.metadata, iconProxyUrl };
+}
+
+export async function previewBookmarkFavicon(
+  db: Db,
+  url: string,
+  iconSigner: IconProxySigner,
+): Promise<FaviconPreview> {
+  const faviconOpts = await getFaviconSettings(db);
+  const iconUrl = faviconUrlFor(url, faviconOpts);
+  const iconProxyUrl = await iconSigner.sign({
+    pageUrl: url,
+    iconUrl,
+    scope: 'private',
+    faviconOpts,
+  });
+  return {
+    url,
+    iconUrl,
+    iconProxyUrl,
+    source: iconUrl ? 'proxy' : 'none',
+  };
 }
 
 async function assertNotDuplicate(
@@ -414,27 +503,26 @@ async function nextBookmarkSortOrder(db: Db, categoryId: number | null): Promise
 export async function createBookmark(
   db: Db,
   input: BookmarkWrite,
-  loadedSettings?: Settings,
+  iconSigner: IconProxySigner,
 ): Promise<BookmarkDto> {
   const categoryId = input.categoryId ?? null;
   const normalized = normalizeUrl(input.url);
-  const [, , sortOrder, visibility] = await Promise.all([
+  const [, , sortOrder, createSettings] = await Promise.all([
     categoryId !== null ? assertCategoryExists(db, categoryId) : Promise.resolve(),
     assertNotDuplicate(db, input.url, categoryId),
     nextBookmarkSortOrder(db, categoryId),
-    input.visibility !== undefined
-      ? Promise.resolve(input.visibility)
-      : loadedSettings
-        ? Promise.resolve(loadedSettings.defaultBookmarkVisibility)
-        : getDefaultVisibility(db, 'default_bookmark_visibility'),
+    getBookmarkCreateSettings(db),
   ]);
+  const visibility = input.visibility ?? createSettings.defaultBookmarkVisibility;
+  const iconUrl =
+    input.iconUrl === undefined ? faviconUrlFor(input.url, createSettings) || null : input.iconUrl;
   const write = db
     .insert(bookmarks)
     .values({
       title: input.title,
       url: input.url,
       description: input.description,
-      iconUrl: input.iconUrl,
+      iconUrl,
       categoryId,
       sortOrder,
       visibility,
@@ -445,13 +533,14 @@ export async function createBookmark(
     write,
     ...bookmarkTagStatements(db, scopedBookmarkCondition(normalized, categoryId), input.tags),
   ]);
-  return getBookmark(db, bookmark.id, true);
+  return getBookmark(db, bookmark.id, true, iconSigner, createSettings);
 }
 
 export async function updateBookmark(
   db: Db,
   id: number,
   input: Partial<BookmarkWrite>,
+  iconSigner: IconProxySigner,
 ): Promise<BookmarkDto> {
   const [current] = await db
     .select({
@@ -514,15 +603,16 @@ export async function updateBookmark(
     if (!latest) throw new ServiceError(404, 'not_found', 'Bookmark not found');
     throw new ServiceError(400, 'validation_error', '归档或回收站中的书签不可编辑');
   }
-  return getBookmark(db, bookmark.id, true);
+  return getBookmark(db, bookmark.id, true, iconSigner);
 }
 
 export async function copyBookmark(
   db: Db,
   id: number,
   targetCategoryId: number | null,
+  iconSigner: IconProxySigner,
 ): Promise<BookmarkDto> {
-  const source = await getBookmark(db, id, true);
+  const source = await getRawBookmark(db, id, true);
   if (source.deletedAt || source.archivedAt) {
     throw new ServiceError(400, 'validation_error', '归档或回收站中的书签不可复制');
   }
@@ -575,20 +665,28 @@ export async function copyBookmark(
         )
       : []),
   ]);
-  return getBookmark(db, bookmark.id, true);
+  return getBookmark(db, bookmark.id, true, iconSigner);
 }
 
-export async function archiveBookmark(db: Db, id: number): Promise<BookmarkDto> {
+export async function archiveBookmark(
+  db: Db,
+  id: number,
+  iconSigner: IconProxySigner,
+): Promise<BookmarkDto> {
   const [row] = await db
     .update(bookmarks)
     .set({ archivedAt: sql`CURRENT_TIMESTAMP`, updatedAt: sql`CURRENT_TIMESTAMP` })
     .where(and(eq(bookmarks.id, id), isNull(bookmarks.deletedAt)))
     .returning({ id: bookmarks.id });
   if (!row) throw new ServiceError(404, 'not_found', 'Bookmark not found');
-  return getBookmark(db, id, true);
+  return getBookmark(db, id, true, iconSigner);
 }
 
-export async function restoreBookmark(db: Db, id: number): Promise<BookmarkDto> {
+export async function restoreBookmark(
+  db: Db,
+  id: number,
+  iconSigner: IconProxySigner,
+): Promise<BookmarkDto> {
   const [current] = await db
     .select({ url: bookmarks.url, categoryId: bookmarks.categoryId })
     .from(bookmarks)
@@ -601,7 +699,7 @@ export async function restoreBookmark(db: Db, id: number): Promise<BookmarkDto> 
     .where(eq(bookmarks.id, id))
     .returning({ id: bookmarks.id });
   if (!row) throw new ServiceError(404, 'not_found', 'Bookmark not found');
-  return getBookmark(db, id, true);
+  return getBookmark(db, id, true, iconSigner);
 }
 
 export async function deleteBookmark(db: Db, id: number): Promise<void> {

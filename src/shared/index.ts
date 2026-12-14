@@ -11,5 +11,6 @@ export * from './api/types';
 export * from './api/endpoints';
 export * from './api/client';
 export * from './errors';
+export * from './settings';
 export * from './tags';
 export * from './theme';

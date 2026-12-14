@@ -1,5 +1,7 @@
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 
+import type { IconProxySigner } from './icon-proxy';
+
 export type Bindings = Env & {
   SESSION_SECRET?: string;
 };
@@ -13,6 +15,7 @@ export type Variables = {
   authed: boolean;
   authMethod: AuthMethod;
   db: Db;
+  iconSigner: IconProxySigner;
 };
 
 export type AppEnv = {

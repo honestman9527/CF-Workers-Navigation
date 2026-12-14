@@ -4,11 +4,11 @@
 
 项目由 Cloudflare Worker、D1 和 React Web 组成，Web 构建产物输出到 `dist/web`。`wrangler.jsonc` 将该目录配置为静态资源，并启用单页应用回退；`/api`、`/api/*` 和 `/health` 先进入 Worker，其余静态资源由 Cloudflare 静态资源路由提供。Worker 不再手动回退或读取前端静态文件。
 
-`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点、API 客户端、主题推导（`src/shared/theme.ts`）与标签规范化恒等式（`src/shared/tags.ts`）位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖、前台依赖 `features/admin`，以及共享书签 Hook（`features/bookmarks/use*.ts`）依赖 `components/ui` 或后台呈现；覆盖相对路径与项目别名。Web 统一使用 `@/*` 路径别名与 `ES2023` 编译目标，按功能组织在 `src/web/features/`（前台 `features/navigation/`、后台 `features/admin/`），前后台共享 `src/web/components/ui` 精简基础组件、`DialogPanel`、`ConfirmDialog`、`BookmarkForm`、`CategoryTreeSelect`（表单选分类、后台分类筛选与 `BookmarkCopyPicker` 共用）、`ThemePaletteControls` 及根布局全局 `Toaster`；书签编辑状态与提交规则提取到 `useBookmarkEditor`，组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
+`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证、单次业务调用与响应输出，`src/worker/services/` 与 `src/worker/settings.ts` 负责业务规则、D1 访问及完整跨端 DTO 组装（含默认站点图标推导、公开设置投影与经由窄 `IconProxySigner` 适配器注入签名图标代理地址），`src/worker/transfer/` 负责备份格式。跨端 DTO、端点、API 客户端、公开设置投影（`src/shared/settings.ts`）、主题推导（`src/shared/theme.ts`）与标签规范化恒等式（`src/shared/tags.ts`）位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖、前台依赖 `features/admin`，以及共享书签 Hook（`features/bookmarks/use*.ts`）依赖 `components/ui` 或后台呈现；覆盖相对路径与项目别名。Web 统一使用 `@/*` 路径别名与 `ES2023` 编译目标，按功能组织在 `src/web/features/`（前台 `features/navigation/`、后台 `features/admin/`），前后台共享 `src/web/components/ui` 精简基础组件、`DialogPanel`、`ConfirmDialog`、`BookmarkForm`、`CategoryTreeSelect`（表单选分类、后台分类筛选与 `BookmarkCopyPicker` 共用）、`ThemePaletteControls` 及根布局全局 `Toaster`；书签编辑状态与提交规则提取到 `useBookmarkEditor`，组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
 
 Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflare Worker、浏览器和共享代码的运行时类型。测试统一放在 `test/`，分为 `unit/` 和 `worker/`。
 
-普通书签保存、复制与标签合并、删除的数据库写入以操作为单位原子提交；数据库中途失败不保留该操作的部分变更。书签新增、更新与复制将彼此独立的校验与排序序号查询通过 `Promise.all` 并行执行，减少串行 D1 往返；`POST /api/v1/bookmarks` 在路由层单次读取设置并透传至服务层避免重复查询。标签替换与批量操作在批内通过 `(category_id, url_normalized, deleted_at IS NULL)` 精确锁定新增记录，避免跨分类同 URL 时相互覆盖标签。普通新增、编辑将书签本体、标签创建和关联替换编入同一个 D1 batch，任一 SQL 失败会整体回滚。提交后的网络或响应读取失败仍需通过刷新确认最终状态。
+普通书签保存、复制与标签合并、删除的数据库写入以操作为单位原子提交；数据库中途失败不保留该操作的部分变更。书签新增、更新与复制将彼此独立的校验与排序序号查询通过 `Promise.all` 并行执行，减少串行 D1 往返；`createBookmark` 在服务层内部单次轻量读取图标代理与默认可见性配置，完成默认站点图标推导与签名代理地址组装，路由层不再手工编排设置读取或拼装半成品 DTO。标签替换与批量操作在批内通过 `(category_id, url_normalized, deleted_at IS NULL)` 精确锁定新增记录，避免跨分类同 URL 时相互覆盖标签。普通新增、编辑将书签本体、标签创建和关联替换编入同一个 D1 batch，任一 SQL 失败会整体回滚。提交后的网络或响应读取失败仍需通过刷新确认最终状态。
 
 导入继续使用 `withBookmarkTagWrites` 的作用域回调，内部负责跨批缓冲、D1 参数分块和退出收尾；导入在新增和更新阶段各使用一个作用域，保持跨书签批次聚合。该作用域与标签替换不保证原子性，失败与部分写入规则见[导入与导出](import-export.md#导入)。
 
@@ -23,7 +23,7 @@ Web 构建通过前置插件直接编译复用 `src/shared/theme.ts` 的 `src/we
 站点与搜索引擎图标通过同源签名接口 `GET /api/v1/icons/proxy` 提供多级缓存，避免每次首屏直连第三方 favicon 服务或绕过私有权限：
 
 - **三级缓存链路**：前端内存有界失败缓存（上限 500 条、10 分钟 TTL，防止失败图标在切页时反复请求）→ 浏览器 `Cache-Control`（公开图标 7 天 `max-age` + 30 天 `stale-while-revalidate`，私有图标 `private, max-age=604800`）→ Cloudflare 边缘 `caches.default`（仅缓存 `scope=public`，命中时不查 D1；`scope=private` 校验管理员身份且绝不写入共享边缘缓存）。
-- **无状态 HMAC 签名与自动失效**：`iconProxyUrl` 由服务端在生成书签、公开设置与完整设置 DTO 时使用 HMAC-SHA256 对 `(scope, d/u, pv)` 签名签发，无需查库鉴权；其中 `pv` 为当前 `faviconProxyUrl` 模板摘要，管理员修改图标代理模板后 URL 自动变更、旧缓存自然失效。内网/环回等非公开主机直接返回 `iconProxyUrl: null` 跳过无效代理请求。
+- **无状态 HMAC 签名与自动失效**：`iconProxyUrl` 由书签、聚合启动与设置业务模块通过请求级窄 `IconProxySigner` 适配器（生产为 WebCrypto HMAC-SHA256，测试可注入纯内存确定性实现；模板摘要仅在单次适配器实例内复用，不保留模块级可变缓存）对 `(scope, d/u, pv)` 签名签发，无需查库鉴权；其中 `pv` 为当前 `faviconProxyUrl` 模板摘要，管理员修改图标代理模板后 URL 自动变更、旧缓存自然失效，且服务端 `getPublicSettings` / `bootstrap` 与前端设置缓存更新共用 `src/shared/settings.ts` 的 `toPublicSettings` 单一公开字段投影出口。内网/环回等非公开主机直接返回 `iconProxyUrl: null` 跳过无效代理请求。
 - **双模式上游抓取与安全隔离**：带 `u` 的自定义图标优先直连目标地址、失败回退至域名代理模板；域名模式优先请求已配置代理模板、失败回退至 `https://<host>/favicon.ico`。抓取全程执行 IPv4/IPv6 SSRF 校验、512 KiB 体积上限与内容类型白名单校验；SVG 响应附加 `Content-Security-Policy: sandbox`；上游不可用时返回 1 小时负缓存 `404`。首屏首个可见书签分组的图标优先使用 `loading="eager"`（前若干张设置 `fetchPriority="high"`）加速呈现。
 
 分类最多两层，跨端限制定义在 `src/shared/category-rules.ts`；创建与移动先做服务校验，数据库触发器兜底防止并发写入产生第三层。导入先校验原始及合并树的引用和循环，再将新深层分类提升为原一级的二级并保留原私有保护。表结构、索引、触发器与迁移维护规则见[数据库与迁移](database.md)。

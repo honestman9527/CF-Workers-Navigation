@@ -1,11 +1,16 @@
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 
-import type { Settings, Visibility } from '../shared/api/types';
+import type { PublicSettings, Settings, Visibility } from '../shared/api/types';
 import type { SearchEngine } from '../shared/search';
+
+import type { IconProxySigner } from './icon-proxy';
+import type { FaviconOpts } from './metadata/types';
 
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import { DEFAULT_SEARCH_ENGINES } from '../shared/search';
+import { toPublicSettings } from '../shared/settings';
+import { attachEngineIconProxies } from './icon-proxy';
 import { settings } from './schema';
 import { ServiceError } from './services/errors';
 
@@ -120,9 +125,7 @@ export async function getDefaultVisibility(
 }
 
 /** 轻量读取图标代理配置，供书签列表与图标代理端点并发复用。 */
-export async function getFaviconSettings(
-  db: DrizzleD1Database,
-): Promise<{ faviconProxyUrl: string; faviconProxyEnabled: boolean }> {
+export async function getFaviconSettings(db: DrizzleD1Database): Promise<FaviconOpts> {
   const rows = await db
     .select({ key: settings.key, value: settings.value })
     .from(settings)
@@ -135,7 +138,32 @@ export async function getFaviconSettings(
   };
 }
 
-export async function getSettings(db: DrizzleD1Database): Promise<SettingsConfig> {
+/** 单次轻量读取新建书签所需的图标代理与默认可见性配置，避免全表反序列化搜索引擎列表。 */
+export async function getBookmarkCreateSettings(
+  db: DrizzleD1Database,
+): Promise<FaviconOpts & { defaultBookmarkVisibility: Visibility }> {
+  const rows = await db
+    .select({ key: settings.key, value: settings.value })
+    .from(settings)
+    .where(
+      inArray(settings.key, [
+        'favicon_proxy_url',
+        'favicon_proxy_enabled',
+        'default_bookmark_visibility',
+      ]),
+    );
+  const map = new Map(rows.map((row) => [row.key, row.value]));
+  const rawVisibility =
+    map.get('default_bookmark_visibility') ?? DEFAULTS.default_bookmark_visibility;
+  return {
+    faviconProxyUrl: map.get('favicon_proxy_url') ?? DEFAULTS.favicon_proxy_url,
+    faviconProxyEnabled:
+      (map.get('favicon_proxy_enabled') ?? DEFAULTS.favicon_proxy_enabled) === 'true',
+    defaultBookmarkVisibility: rawVisibility === 'public' ? 'public' : 'private',
+  };
+}
+
+async function readRawSettings(db: DrizzleD1Database): Promise<SettingsConfig> {
   const rows = await db.select().from(settings);
 
   const map = new Map<string, string>();
@@ -152,9 +180,28 @@ export async function getSettings(db: DrizzleD1Database): Promise<SettingsConfig
   return result as unknown as SettingsConfig;
 }
 
+export async function getSettings(
+  db: DrizzleD1Database,
+  iconSigner: IconProxySigner,
+): Promise<SettingsConfig> {
+  const config = await readRawSettings(db);
+  return {
+    ...config,
+    searchEngines: await attachEngineIconProxies(iconSigner, config.searchEngines, config),
+  };
+}
+
+export async function getPublicSettings(
+  db: DrizzleD1Database,
+  iconSigner: IconProxySigner,
+): Promise<PublicSettings> {
+  return toPublicSettings(await getSettings(db, iconSigner));
+}
+
 export async function updateSettings(
   db: DrizzleD1Database,
   partial: Partial<SettingsConfig>,
+  iconSigner: IconProxySigner,
 ): Promise<SettingsConfig> {
   const input: Partial<SettingsConfig> =
     partial.searchEngines !== undefined
@@ -170,7 +217,7 @@ export async function updateSettings(
   }
 
   if (input.searchEngines !== undefined || input.defaultEngineId !== undefined) {
-    const current = await getSettings(db);
+    const current = await readRawSettings(db);
     const nextEngines = input.searchEngines ?? current.searchEngines;
     const nextDefaultId = input.defaultEngineId ?? current.defaultEngineId;
     if (!nextEngines.some((engine) => engine.id === nextDefaultId)) {
@@ -200,5 +247,5 @@ export async function updateSettings(
     await db.batch([first, ...rest]);
   }
 
-  return getSettings(db);
+  return getSettings(db, iconSigner);
 }

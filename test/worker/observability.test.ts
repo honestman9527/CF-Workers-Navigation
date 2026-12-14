@@ -3,11 +3,13 @@ import { drizzle } from 'drizzle-orm/d1';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import app from '../../src/worker/app';
+import { createMemoryIconProxySigner } from '../../src/worker/icon-proxy';
 import { createTransferLog, safeFailure } from '../../src/worker/observability';
 import { createBookmark } from '../../src/worker/services/bookmarks';
 import { exportTransferStream } from '../../src/worker/services/transfer-export';
 
 const db = drizzle(env.DB);
+const iconSigner = createMemoryIconProxySigner();
 const headers = { Authorization: 'Bearer dev-password', 'Content-Type': 'application/json' };
 
 beforeEach(async () => {
@@ -58,7 +60,11 @@ it.each(['json', 'html'] as const)(
   'logs %s success only after consuming the entire stream',
   async (format) => {
     const infoLog = vi.spyOn(console, 'info').mockImplementation(() => {});
-    await createBookmark(db, { title: 'private title', url: 'https://private.example.com' });
+    await createBookmark(
+      db,
+      { title: 'private title', url: 'https://private.example.com' },
+      iconSigner,
+    );
     const stream = await exportTransferStream(db, format, createTransferLog('export', 'consumed'));
     expect(infoLog.mock.calls.some(([entry]) => entry.outcome === 'success')).toBe(false);
     await new Response(stream).text();

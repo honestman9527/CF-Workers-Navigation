@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import app from '../../src/worker/app';
 import { authContext, requireAuth, timingSafeEqual } from '../../src/worker/auth';
 import { decodeListCursor, encodeListCursor } from '../../src/worker/cursor';
+import { createMemoryIconProxySigner } from '../../src/worker/icon-proxy';
 import { fetchBookmarkMetadata } from '../../src/worker/metadata';
 import authRoutes from '../../src/worker/routes/auth';
 import { getAdminStats } from '../../src/worker/services/admin';
@@ -348,10 +349,15 @@ describe('correctness, FTS, cursor UTF-8, error mapping, and concurrency', () =>
 
   it('maps nested Drizzle UNIQUE constraint errors to 409 conflict', async () => {
     const db = drizzle(env.DB);
-    const created = await createBookmark(db, {
-      title: 'Unique Target',
-      url: 'https://unique-chain.example.com',
-    });
+    const iconSigner = createMemoryIconProxySigner();
+    const created = await createBookmark(
+      db,
+      {
+        title: 'Unique Target',
+        url: 'https://unique-chain.example.com',
+      },
+      iconSigner,
+    );
     // 绕过应用层查重直接触发数据库唯一约束（模拟并发窗口），验证全局错误链映射为 409。
     await env.DB.prepare(
       `CREATE TRIGGER fail_unique BEFORE UPDATE ON bookmarks
@@ -375,16 +381,21 @@ describe('correctness, FTS, cursor UTF-8, error mapping, and concurrency', () =>
 
   it('guards updateBookmark against concurrent archive or deletion', async () => {
     const db = drizzle(env.DB);
-    const bookmark = await createBookmark(db, {
-      title: 'Concurrent Target',
-      url: 'https://concurrent-update.example.com',
-      tags: ['Old'],
-    });
+    const iconSigner = createMemoryIconProxySigner();
+    const bookmark = await createBookmark(
+      db,
+      {
+        title: 'Concurrent Target',
+        url: 'https://concurrent-update.example.com',
+        tags: ['Old'],
+      },
+      iconSigner,
+    );
     await env.DB.prepare(`UPDATE bookmarks SET archived_at = CURRENT_TIMESTAMP WHERE id = ?`)
       .bind(bookmark.id)
       .run();
     await expect(
-      updateBookmark(db, bookmark.id, { title: 'Should Fail', tags: ['New'] }),
+      updateBookmark(db, bookmark.id, { title: 'Should Fail', tags: ['New'] }, iconSigner),
     ).rejects.toMatchObject({ status: 400, code: 'validation_error' });
   });
 

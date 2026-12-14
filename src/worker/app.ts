@@ -13,6 +13,7 @@ import {
 import { authContext, requireAuth } from './auth';
 import { getDb } from './db';
 import { jsonError, zodErrorMessage } from './errors';
+import { createIconProxySigner } from './icon-proxy';
 import { safeFailure } from './observability';
 import adminRoutes from './routes/admin';
 import authRoutes from './routes/auth';
@@ -84,6 +85,7 @@ app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
 });
 app.use(`${API_V1_PREFIX}/*`, async (c, next) => {
   c.set('db', getDb(c.env));
+  c.set('iconSigner', createIconProxySigner(c.env));
   await next();
 });
 app.use(`${API_V1_PREFIX}/*`, async (c, next) => {

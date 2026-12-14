@@ -4,8 +4,13 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { handleServiceError, parseJson } from '../http';
-import { attachEngineIconProxies } from '../icon-proxy';
-import { getSettings, MAX_SEARCH_ENGINES, updateSettings, withBuiltinEngines } from '../settings';
+import {
+  getPublicSettings,
+  getSettings,
+  MAX_SEARCH_ENGINES,
+  updateSettings,
+  withBuiltinEngines,
+} from '../settings';
 import { httpUrlSchema, isHttpUrl } from '../validation';
 
 const engineSchema = z.object({
@@ -82,22 +87,11 @@ const settingsUpdateSchema = z
 const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.get('/public', async (c) => {
-  const full = await getSettings(c.get('db'));
-  const searchEngines = await attachEngineIconProxies(c.env, full.searchEngines, full);
-  return c.json({
-    searchEngines,
-    defaultEngineId: full.defaultEngineId,
-    backgroundImageUrl: full.backgroundImageUrl,
-    backgroundImageEnabled: full.backgroundImageEnabled,
-  });
+  return c.json(await getPublicSettings(c.get('db'), c.get('iconSigner')));
 });
 
 settingsRoutes.get('/', async (c) => {
-  const config = await getSettings(c.get('db'));
-  return c.json({
-    ...config,
-    searchEngines: await attachEngineIconProxies(c.env, config.searchEngines, config),
-  });
+  return c.json(await getSettings(c.get('db'), c.get('iconSigner')));
 });
 
 settingsRoutes.put('/', async (c) => {
@@ -108,11 +102,7 @@ settingsRoutes.put('/', async (c) => {
 
   try {
     const input = settingsUpdateSchema.parse(body.body);
-    const updated = await updateSettings(c.get('db'), input);
-    return c.json({
-      ...updated,
-      searchEngines: await attachEngineIconProxies(c.env, updated.searchEngines, updated),
-    });
+    return c.json(await updateSettings(c.get('db'), input, c.get('iconSigner')));
   } catch (error) {
     return handleServiceError(c, error);
   }

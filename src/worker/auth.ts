@@ -15,7 +15,11 @@ const SESSION_PAYLOAD_PATTERN = /^v1\.(\d+)$/;
 
 const localAuthLockouts = new Map<string, number>();
 
-export function getAdminPassword(env: AppEnv['Bindings']): string | undefined {
+export type SessionSecretSource = Pick<AppEnv['Bindings'], 'ADMIN_PASSWORD' | 'SESSION_SECRET'>;
+
+export function getAdminPassword(
+  env: Pick<AppEnv['Bindings'], 'ADMIN_PASSWORD'>,
+): string | undefined {
   return typeof env.ADMIN_PASSWORD === 'string' && env.ADMIN_PASSWORD.length > 0
     ? env.ADMIN_PASSWORD
     : undefined;
@@ -45,7 +49,7 @@ function bearerToken(header: string | undefined) {
   return match ? (match[1] ?? '') : undefined;
 }
 
-export function sessionSecret(env: AppEnv['Bindings']): string | undefined {
+export function sessionSecret(env: SessionSecretSource): string | undefined {
   if (typeof env.SESSION_SECRET === 'string' && env.SESSION_SECRET.length > 0) {
     return env.SESSION_SECRET;
   }
@@ -108,7 +112,7 @@ async function hmacSign(secret: string, payload: string, byteLength?: number) {
 
 /** 按用途域隔离的 HMAC-SHA256 签名，供图标代理等内部端点复用会话密钥缓存。 */
 export async function hmacSignWithPurpose(
-  env: AppEnv['Bindings'],
+  env: SessionSecretSource,
   purpose: string,
   payload: string,
   byteLength?: number,

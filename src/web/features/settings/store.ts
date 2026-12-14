@@ -26,6 +26,7 @@ import {
   parseBgOverlayOpacity,
   parseSidebarOpen,
   THEME_STORAGE_KEY,
+  toPublicSettings,
   VIEW_DENSITY_STORAGE_KEY,
   type Palette,
   type Theme,
@@ -282,13 +283,7 @@ export const settingsStateAtom = atom((get) => ({
 export const updateSettingsCacheAtom = atom(null, (get, set, settings: PublicSettings) => {
   set(settingsVersionAtom, get(settingsVersionAtom) + 1);
   set(settingsRequestAtom, null);
-  const { searchEngines, defaultEngineId, backgroundImageUrl, backgroundImageEnabled } = settings;
-  set(settingsDataAtom, {
-    searchEngines,
-    defaultEngineId,
-    backgroundImageUrl,
-    backgroundImageEnabled,
-  });
+  set(settingsDataAtom, toPublicSettings(settings));
   set(settingsErrorAtom, null);
   set(settingsLoadedAtom, true);
 });
