@@ -1,6 +1,6 @@
 import type { Bookmark, BookmarkListOptions } from '@shared/api/types';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, ApiError } from '@/api/client';
 import { reorderItemsByIds } from '@/lib/sortable';
@@ -8,6 +8,7 @@ import { reorderItemsByIds } from '@/lib/sortable';
 import {
   createBookmarkFeedCache,
   type BookmarkFeedCache,
+  type BookmarkFeedQuery,
   type FeedState,
 } from './bookmarkFeedCache';
 
@@ -47,13 +48,16 @@ export function useBookmarkFeed({
   onUnauthorized: () => void;
   coordinator?: BookmarkFeedCache;
 }) {
-  const key = JSON.stringify([category, tag, untagged, query, version, categoryOnly]);
-  const [ownCoordinator] = useState(createBookmarkFeedCache);
+  const [ownCoordinator] = useState(() => createBookmarkFeedCache());
   const changes = coordinator ?? ownCoordinator;
-  const cache = changes.snapshots;
+  const scope = useMemo<BookmarkFeedQuery>(
+    () => ({ category, categoryOnly, tag, untagged, query, version }),
+    [category, categoryOnly, tag, untagged, query, version],
+  );
+  const key = changes.scopeId(scope);
   // 分组重新挂载时同步呈现缓存，使布局阶段恢复滚动时已有完整页面高度。
   const [state, setState] = useState<FeedState>(
-    () => (cacheVisited && cache.get(key)) || { ...empty, key },
+    () => (cacheVisited && changes.getSnapshot(scope)) || { ...empty, key },
   );
   const stateRef = useRef(state);
   const [retry, setRetry] = useState(0);
@@ -67,12 +71,12 @@ export function useBookmarkFeed({
   const publish = useCallback(
     (next: FeedState) => {
       stateRef.current = next;
-      if (cacheVisited && (next.loaded || next.error)) {
-        changes.setSnapshot(next.key, { ...next, loading: false, loadingMore: false });
+      if (cacheVisited && next.key === key && (next.loaded || next.error)) {
+        changes.setSnapshot(scope, next);
       }
       setState(next);
     },
-    [cacheVisited, changes],
+    [cacheVisited, changes, key, scope],
   );
 
   useEffect(
@@ -199,7 +203,7 @@ export function useBookmarkFeed({
     const current = new AbortController();
     controller.current = current;
     busy.current = false;
-    const saved = cacheVisited ? cache.get(key) : undefined;
+    const saved = cacheVisited ? changes.getSnapshot(scope) : undefined;
     if (saved) {
       if (saved.loaded && saved.nextCursor && !saved.error) {
         void drain(current, saved);
@@ -210,7 +214,7 @@ export function useBookmarkFeed({
     }
     void drain(current, { ...empty, key });
     return () => current.abort();
-  }, [key, enabled, retry, version, cacheVisited, publish, cache, drain]);
+  }, [key, scope, enabled, retry, version, cacheVisited, publish, changes, drain]);
 
   const setOrder = useCallback(
     (nextIds: number[]): Bookmark[] => {
@@ -225,7 +229,7 @@ export function useBookmarkFeed({
   return {
     ...(state.key === key
       ? state
-      : (cacheVisited && cache.get(key)) || { ...empty, key, loading: enabled }),
+      : (cacheVisited && changes.getSnapshot(scope)) || { ...empty, key, loading: enabled }),
     setOrder,
     retry: () => {
       const currentState = stateRef.current;
@@ -240,7 +244,7 @@ export function useBookmarkFeed({
       ) {
         void drain(current, currentState);
       } else {
-        changes.deleteSnapshot(key);
+        changes.deleteSnapshot(scope);
         setRetry((value) => value + 1);
       }
     },

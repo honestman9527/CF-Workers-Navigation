@@ -1,7 +1,7 @@
 import type { Bookmark, BookmarkInput } from '@shared/api/types';
 
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { useStore } from 'jotai';
 import {
   ArrowRight,
   Command,
@@ -41,7 +41,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useAuthContext } from '@/features/auth/useAuthContext';
 import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
-import { bootstrapSnapshotAtom } from '@/features/bootstrap/store';
+import { consumeBootstrapSnapshot, readBootstrapSnapshot } from '@/features/bootstrap/store';
 import { buildCategoryTree, descendantTotals } from '@/features/categories/tree';
 import { BrandIcon } from '@/features/layout/BrandIcon';
 import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
@@ -118,9 +118,8 @@ function NavigationSurface() {
     setSidebarOpen((prev) => !prev);
   }, [setSidebarOpen]);
   const navigate = useNavigate();
-  const bootstrap = useAtomValue(bootstrapSnapshotAtom);
-  const setBootstrapSnapshot = useSetAtom(bootstrapSnapshotAtom);
-  const activeBootstrap = bootstrap && bootstrap.authed === auth.authed ? bootstrap : null;
+  const store = useStore();
+  const [initialBootstrap] = useState(() => readBootstrapSnapshot(store, auth.authed));
   const [composing, setComposing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerMounted, setDrawerMounted] = useState(false);
@@ -129,26 +128,8 @@ function NavigationSurface() {
   const [version, setVersion] = useState(0);
   const [feedCache] = useState(() => {
     const cache = createBookmarkFeedCache();
-    if (activeBootstrap) {
-      for (const entry of activeBootstrap.initialFeeds) {
-        const key = JSON.stringify([
-          entry.category,
-          entry.tag,
-          entry.untagged,
-          entry.query ?? '',
-          0,
-          entry.categoryOnly,
-        ]);
-        cache.snapshots.set(key, {
-          key,
-          items: entry.page.items,
-          nextCursor: entry.page.nextCursor,
-          loading: false,
-          loadingMore: false,
-          loaded: true,
-          error: null,
-        });
-      }
+    if (initialBootstrap) {
+      cache.hydrateEntries(initialBootstrap.initialFeeds);
     }
     return cache;
   });
@@ -166,10 +147,9 @@ function NavigationSurface() {
     };
   }, []);
   useEffect(() => {
-    if (!activeBootstrap) return;
-    const timer = window.setTimeout(() => setBootstrapSnapshot(null), 1000);
-    return () => window.clearTimeout(timer);
-  }, [activeBootstrap, setBootstrapSnapshot]);
+    if (!initialBootstrap) return;
+    consumeBootstrapSnapshot(store, initialBootstrap);
+  }, [store, initialBootstrap]);
   useEffect(() => {
     if (!auth.authed) return;
     const preload = () => {
@@ -214,24 +194,22 @@ function NavigationSurface() {
   const loadCategories = useCallback((signal: AbortSignal) => api.getCategories(signal), []);
   const loadTags = useCallback((signal: AbortSignal) => api.getTags(signal), []);
   const categories = useApiData(loadCategories, {
-    initialData: activeBootstrap?.categories,
+    initialData: initialBootstrap?.categories,
     onUnauthorized: unauthorized,
   });
   const tags = useApiData(loadTags, {
-    initialData: activeBootstrap?.tags,
+    initialData: initialBootstrap?.tags,
     onUnauthorized: unauthorized,
   });
   const roots = useMemo(() => buildCategoryTree(categories.data ?? []), [categories.data]);
   const totals = useMemo(() => descendantTotals(categories.data ?? []), [categories.data]);
   const browse = useCategoryBrowse(roots, Boolean(categories.data));
-  const { search, mode, searching, update } = browse;
+  const { search, mode, searching, update, fallbackUncategorized } = browse;
   const [draft, setDraft] = useState(search.q ?? '');
   const engines = settings?.searchEngines.length ? settings.searchEngines : DEFAULT_SEARCH_ENGINES;
   const engineId = search.engine ?? settings?.defaultEngineId ?? engines[0]?.id;
   const bang = parseBangQuery(draft, engines);
   const engine = engines.find((item) => item.id === (bang.engineId ?? engineId));
-  const fallbackUncategorized =
-    Boolean(categories.data) && !searching && !search.category && !browse.root;
   const results = useBookmarkFeed({
     coordinator: feedCache,
     query: searching ? search.q : undefined,
@@ -255,15 +233,8 @@ function NavigationSurface() {
   // 汇总当前已加载/缓存的书签，供命令面板默认展示（订阅快照版本号保证始终最新）。
   const recentBookmarks = useMemo(() => {
     void snapshotVersion;
-    const map = new Map<number, Bookmark>();
-    for (const item of results.items) map.set(item.id, item);
-    for (const snapshot of feedCache.snapshots.values()) {
-      for (const item of snapshot.items) {
-        if (!map.has(item.id)) map.set(item.id, item);
-      }
-    }
-    return [...map.values()];
-  }, [results.items, feedCache.snapshots, snapshotVersion]);
+    return feedCache.collectRecentBookmarks(results.items);
+  }, [results.items, feedCache, snapshotVersion]);
 
   const effectiveResolvedTheme = resolvedTheme ?? (theme === 'dark' ? 'dark' : 'light');
 
@@ -363,7 +334,6 @@ function NavigationSurface() {
 
   const mutations = useBookmarkMutations({
     onContentChange(change) {
-      setBootstrapSnapshot(null);
       if (change.kind === 'created' || change.kind === 'updated') {
         feedCache.apply(change.bookmark);
         setVersion((value) => value + 1);
@@ -466,17 +436,15 @@ function NavigationSurface() {
   }
 
   const goLogin = useCallback(() => {
-    setBootstrapSnapshot(null);
     void navigate({
       to: '/login',
       search: { redirect: window.location.pathname + window.location.search },
       viewTransition: canUseViewTransition(),
     });
-  }, [navigate, setBootstrapSnapshot]);
+  }, [navigate]);
   const goAdmin = useCallback(() => {
-    setBootstrapSnapshot(null);
     void navigate({ to: '/admin', viewTransition: canUseViewTransition() });
-  }, [navigate, setBootstrapSnapshot]);
+  }, [navigate]);
 
   return (
     <div

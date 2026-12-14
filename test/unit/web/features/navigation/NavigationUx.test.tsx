@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
 import { Toaster } from '@/components/ui/toast';
+import { readBootstrapSnapshot, seedBootstrapSnapshot } from '@/features/bootstrap/store';
 import { NavigationPage } from '@/features/navigation/NavigationPage';
 import {
   bgBlurAtom,
@@ -824,4 +825,71 @@ it('视图密度、搜索模式与主题切换完成后键盘焦点稳定保留�
   } finally {
     delete (document as unknown as { startViewTransition?: unknown }).startViewTransition;
   }
+});
+
+it('冷启动预取快照首次挂载后直接命中分类、标签与书签流缓存，超百条分组自动续拉并即刻销毁快照', async () => {
+  const store = createStore();
+  const firstBookmark = makeBookmark({ id: 101, title: 'Cloudflare Docs' });
+  const secondBookmark = makeBookmark({ id: 102, title: '内部控制台' });
+  seedBootstrapSnapshot(store, {
+    authed: false,
+    settings: {
+      searchEngines: [],
+      defaultEngineId: 'google',
+      backgroundImageUrl: '',
+      backgroundImageEnabled: false,
+    },
+    categories: [
+      makeCategory({
+        id: 10,
+        name: '常用',
+        slug: 'common',
+        systemKey: 'common',
+        icon: 'Star',
+        sortOrder: 0,
+        bookmarkCount: 2,
+      }),
+      makeCategory({
+        id: 11,
+        parentId: 10,
+        name: '参考文档',
+        slug: 'docs',
+        sortOrder: 1,
+        bookmarkCount: 0,
+      }),
+    ],
+    tags: [{ id: 1, name: 'Workers', slug: 'workers', bookmarkCount: 2 }],
+    initialFeeds: [
+      {
+        category: 'common',
+        categoryOnly: true,
+        page: { items: [firstBookmark], nextCursor: 'page-2' },
+      },
+      {
+        category: 'docs',
+        categoryOnly: true,
+        page: { items: [], nextCursor: null },
+      },
+    ],
+  });
+  vi.mocked(api.getBookmarks).mockResolvedValueOnce({
+    items: [secondBookmark],
+    nextCursor: null,
+  });
+
+  app = await mount(<Host store={store} />);
+
+  // 分类、标签与已完整预取的 docs 分组均不重复请求，仅对带 nextCursor 的 common 分组续拉第 2 页
+  expect(api.getCategories).not.toHaveBeenCalled();
+  expect(api.getTags).not.toHaveBeenCalled();
+  expect(api.getBookmarks).toHaveBeenCalledTimes(1);
+  expect(api.getBookmarks).toHaveBeenCalledWith(
+    expect.objectContaining({ category: 'common', categoryOnly: true, cursor: 'page-2' }),
+    expect.any(AbortSignal),
+  );
+  expect(app.container.textContent).toContain('Cloudflare Docs');
+  expect(app.container.textContent).toContain('内部控制台');
+
+  // 首次挂载提交完成后冷启动快照即被同步销毁，无需等待固定延时定时器
+  expect(readBootstrapSnapshot(store, false)).toBeNull();
 });

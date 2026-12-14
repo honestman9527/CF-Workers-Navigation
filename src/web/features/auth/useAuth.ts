@@ -1,11 +1,11 @@
-import { useSetAtom } from 'jotai';
+import { useSetAtom, useStore } from 'jotai';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, ApiError, invalidateApiRequests } from '@/api/client';
 import {
-  bootstrapSnapshotAtom,
-  clearBootstrapPrefetch,
+  invalidateBootstrapChannel,
   peekBootstrapPrefetch,
+  settleBootstrapPrefetch,
 } from '@/features/bootstrap/store';
 import { updateSettingsCacheAtom } from '@/features/settings/store';
 import {
@@ -19,7 +19,7 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
   const generation = useRef(0);
   const authRef = useRef(false);
-  const setBootstrapSnapshot = useSetAtom(bootstrapSnapshotAtom);
+  const store = useStore();
   const updateSettingsCache = useSetAtom(updateSettingsCacheAtom);
   const setVisibilityDefaultsCache = useSetAtom(setVisibilityDefaultsCacheAtom);
   const clearVisibilityDefaultsCache = useSetAtom(clearVisibilityDefaultsCacheAtom);
@@ -30,11 +30,11 @@ export function useAuth() {
       generation.current += 1;
       invalidateApiRequests();
       clearIconFailureCache();
-      setBootstrapSnapshot(null);
+      invalidateBootstrapChannel(store);
       clearVisibilityDefaultsCache();
       setAuthed(value);
     },
-    [setBootstrapSnapshot, clearVisibilityDefaultsCache],
+    [store, clearVisibilityDefaultsCache],
   );
 
   const refresh = useCallback(
@@ -63,13 +63,13 @@ export function useAuth() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const bootstrapPromise = peekBootstrapPrefetch();
-    if (bootstrapPromise) {
-      void bootstrapPromise.then((payload) => {
+    const pendingPrefetch = peekBootstrapPrefetch(store);
+    if (pendingPrefetch) {
+      void pendingPrefetch.promise.then((payload) => {
         if (controller.signal.aborted) return;
-        clearBootstrapPrefetch();
+        const accepted = settleBootstrapPrefetch(store, pendingPrefetch.epoch, payload);
+        if (!accepted) return;
         if (payload) {
-          setBootstrapSnapshot(payload);
           updateSettingsCache(payload.settings);
           if (payload.authed && payload.visibilityDefaults) {
             setVisibilityDefaultsCache(payload.visibilityDefaults);
@@ -101,7 +101,7 @@ export function useAuth() {
       window.removeEventListener('focus', check);
       window.removeEventListener('nav-session-expired', expired);
     };
-  }, [refresh, transition, setBootstrapSnapshot, updateSettingsCache, setVisibilityDefaultsCache]);
+  }, [refresh, transition, store, updateSettingsCache, setVisibilityDefaultsCache]);
 
   return {
     authed,
