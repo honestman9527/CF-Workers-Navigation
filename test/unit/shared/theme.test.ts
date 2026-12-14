@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADMIN_SIDEBAR_STORAGE_KEY,
   BG_BLUR_STORAGE_KEY,
+  BG_OVERLAY_OPACITY_STORAGE_KEY,
   clampBgBlur,
   clampBgOverlayOpacity,
   contrastRatio,
@@ -18,6 +19,8 @@ import {
   DEFAULT_VIEW_DENSITY,
   deriveCustomPaletteTokens,
   FRONT_SIDEBAR_STORAGE_KEY,
+  LEGACY_THEME_STORAGE_KEY,
+  applyAppearanceToDocument,
   isPalette,
   isValidHexColor,
   isViewDensity,
@@ -32,6 +35,7 @@ import {
   parseBgOverlayOpacity,
   parseSidebarOpen,
   resolveCustomPaletteColor,
+  resolveInitialAppearance,
   resolvePalettePreference,
   resolveTheme,
   resolveThemePreference,
@@ -146,5 +150,86 @@ describe('appearance preference contract', () => {
     expect(parseBgBlur('')).toBe(DEFAULT_BG_BLUR);
     expect(parseBgBlur('24')).toBe(24);
     expect(parseBgBlur('99')).toBe(MAX_BG_BLUR);
+  });
+
+  it('从存储快照解析首屏外观并幂等应用到文档根元素（含自定义色变量清理）', () => {
+    expect(LEGACY_THEME_STORAGE_KEY).toBe('nav-theme');
+
+    const customSnapshot = resolveInitialAppearance(
+      reader({
+        [LEGACY_THEME_STORAGE_KEY]: 'system',
+        [PALETTE_STORAGE_KEY]: 'custom',
+        [CUSTOM_PALETTE_COLOR_STORAGE_KEY]: '#1e1b4b',
+        [BG_OVERLAY_OPACITY_STORAGE_KEY]: '0.5',
+        [BG_BLUR_STORAGE_KEY]: '20',
+      }),
+      true,
+    );
+    expect(customSnapshot.preference).toBe('system');
+    expect(customSnapshot.resolvedTheme).toBe('dark');
+    expect(customSnapshot.palette).toBe('custom');
+    expect(customSnapshot.bgOverlayOpacity).toBe(0.5);
+    expect(customSnapshot.bgBlur).toBe(20);
+    expect(customSnapshot.customTokens?.lightPrimary).toBe('#1e1b4b');
+    expect(
+      contrastRatio(customSnapshot.customTokens!.darkPrimary, '#0b0f19'),
+    ).toBeGreaterThanOrEqual(4.5);
+
+    const classes = new Set<string>(['light']);
+    const styles = new Map<string, string>();
+    const dataset: Record<string, string> = {};
+    const meta = { content: '' };
+    const favicon = { href: '' };
+    const target = {
+      root: {
+        classList: {
+          add: (...items: string[]) => items.forEach((c) => classes.add(c)),
+          remove: (...items: string[]) => items.forEach((c) => classes.delete(c)),
+        },
+        dataset,
+        style: {
+          colorScheme: '',
+          setProperty: (key: string, value: string) => {
+            styles.set(key, value);
+          },
+          removeProperty: (key: string) => {
+            styles.delete(key);
+          },
+        },
+      },
+      colorSchemeMeta: {
+        setAttribute: (_name: string, value: string) => {
+          meta.content = value;
+        },
+      },
+      favicon: {
+        setAttribute: (_name: string, value: string) => {
+          favicon.href = value;
+        },
+      },
+    };
+
+    applyAppearanceToDocument(target, customSnapshot);
+    expect([...classes]).toEqual(['dark']);
+    expect(target.root.style.colorScheme).toBe('dark');
+    expect(meta.content).toBe('light dark');
+    expect(favicon.href).toBe('/hm-dark.svg?v=1');
+    expect(dataset.palette).toBe('custom');
+    expect(styles.get('--custom-primary')).toBe('#1e1b4b');
+    expect(styles.get('--bg-overlay-opacity')).toBe('0.5');
+    expect(styles.get('--bg-blur')).toBe('20px');
+
+    const presetSnapshot = resolveInitialAppearance(
+      reader({ [THEME_STORAGE_KEY]: 'light', [PALETTE_STORAGE_KEY]: 'emerald' }),
+      false,
+    );
+    applyAppearanceToDocument(target, presetSnapshot);
+    expect([...classes]).toEqual(['light']);
+    expect(meta.content).toBe('light');
+    expect(favicon.href).toBe('/hm-light.svg?v=1');
+    expect(dataset.palette).toBe('emerald');
+    expect(styles.has('--custom-primary')).toBe(false);
+    expect(styles.get('--bg-overlay-opacity')).toBe('0.72');
+    expect(styles.get('--bg-blur')).toBe('12px');
   });
 });

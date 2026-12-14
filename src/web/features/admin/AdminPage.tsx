@@ -1,4 +1,3 @@
-import { ADMIN_SIDEBAR_STORAGE_KEY, DEFAULT_ADMIN_SIDEBAR_OPEN, parseSidebarOpen } from '@shared';
 import { Link, Outlet, useLocation } from '@tanstack/react-router';
 import {
   ArrowDownToLine,
@@ -41,8 +40,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { useAuthContext } from '@/features/auth/useAuthContext';
 import { BrandIcon } from '@/features/layout/BrandIcon';
 import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
-import { useAppearance, useAppearanceEffect } from '@/hooks/useAppearance';
-import { useTheme, useThemeEffect } from '@/hooks/useTheme';
+import { useAppearance, useTheme } from '@/hooks/useAppearance';
 import { cn } from '@/lib/utils';
 
 const NAV: Array<{
@@ -343,8 +341,6 @@ function AdminMobileSidebarTrigger() {
 
 /** 管理后台布局：桌面侧栏与前台统一支持 264px 展开态与 72px 紧凑图标栏，移动端为抽屉。 */
 export function AdminPage() {
-  useThemeEffect();
-  useAppearanceEffect();
   const auth = useAuthContext();
   const themeSettings = useTheme();
   const appearance = useAppearance();
@@ -356,34 +352,7 @@ export function AdminPage() {
     document.title = `${currentLabel} · 管理后台 · 书签柜`;
   }, [currentLabel]);
   const frontRoute = '/';
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    try {
-      return parseSidebarOpen(
-        localStorage.getItem(ADMIN_SIDEBAR_STORAGE_KEY),
-        DEFAULT_ADMIN_SIDEBAR_OPEN,
-      );
-    } catch {
-      return DEFAULT_ADMIN_SIDEBAR_OPEN;
-    }
-  });
-
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== ADMIN_SIDEBAR_STORAGE_KEY) return;
-      setSidebarOpen(parseSidebarOpen(event.newValue, DEFAULT_ADMIN_SIDEBAR_OPEN));
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, []);
-
-  function changeSidebarOpen(value: boolean) {
-    setSidebarOpen(value);
-    try {
-      localStorage.setItem(ADMIN_SIDEBAR_STORAGE_KEY, String(value));
-    } catch {
-      /* optional preference */
-    }
-  }
+  const { adminSidebarOpen: sidebarOpen, setAdminSidebarOpen: changeSidebarOpen } = appearance;
 
   async function logout() {
     if (logoutPending.current) return;

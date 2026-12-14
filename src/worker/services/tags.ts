@@ -3,8 +3,8 @@ import type { Db } from '../types';
 
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 
+import { normalizeTagSlug } from '../../shared/tags';
 import { bookmarkTags, tags } from '../schema';
-import { slugify } from '../slug';
 import { joinedPublicBookmarkCondition } from '../visibility';
 import { ServiceError } from './errors';
 
@@ -30,7 +30,7 @@ function normalizeName(input: string | undefined): string {
   if (input === undefined) throw new ServiceError(400, 'validation_error', '标签名称不能为空');
   const name = input.trim();
   if (!name) throw new ServiceError(400, 'validation_error', '标签名称不能为空');
-  const slug = slugify(name);
+  const slug = normalizeTagSlug(name);
   if (!slug) throw new ServiceError(400, 'validation_error', '标签名称需包含字母、数字或中文');
   return name;
 }
@@ -82,7 +82,7 @@ export async function listTags(db: Db, authed: boolean): Promise<TagDto[]> {
 
 export async function createTag(db: Db, input: TagInput): Promise<TagDto> {
   const name = normalizeName(input.name);
-  const slug = slugify(name);
+  const slug = normalizeTagSlug(name);
   const [duplicate] = await db.select({ id: tags.id }).from(tags).where(eq(tags.slug, slug));
   if (duplicate) throw new ServiceError(409, 'conflict', '同名标签已存在');
 
@@ -98,7 +98,7 @@ export async function updateTag(db: Db, id: number, input: TagInput): Promise<Ta
   if (!current) throw new ServiceError(404, 'not_found', '标签不存在');
 
   const name = normalizeName(input.name);
-  const slug = slugify(name);
+  const slug = normalizeTagSlug(name);
   if (slug !== current.slug) {
     const [duplicate] = await db
       .select({ id: tags.id })

@@ -23,6 +23,7 @@ import {
   themeAtom,
   viewDensityAtom,
 } from '@/features/settings/store';
+import { AppearanceDomSync } from '@/hooks/useAppearance';
 
 vi.mock('@/api/client', () => ({
   api: { getSettings: vi.fn(), updateSettings: vi.fn() },
@@ -80,9 +81,16 @@ afterEach(async () => {
   await act(() => root.unmount());
   container.remove();
 });
-async function render() {
+async function render(mounted = true) {
   await act(async () =>
-    root.render(createElement(Provider, { store }, createElement(SettingsTab))),
+    root.render(
+      createElement(
+        Provider,
+        { store },
+        createElement(AppearanceDomSync, { showWallpaper: false }),
+        mounted ? createElement(SettingsTab) : null,
+      ),
+    ),
   );
 }
 it('跨标签保留草稿，撤销恢复所有已保存值', async () => {
@@ -202,7 +210,7 @@ it('本机外观偏好支持实时预览、撤销或卸载回滚，仅保存本�
   await click('暖珀微光');
   expect(document.documentElement.classList.contains('light')).toBe(true);
   expect(document.documentElement.dataset.palette).toBe('amber');
-  await act(() => root.unmount());
+  await render(false);
   expect(document.documentElement.classList.contains('dark')).toBe(true);
   expect(document.documentElement.dataset.palette).toBe('emerald');
 });

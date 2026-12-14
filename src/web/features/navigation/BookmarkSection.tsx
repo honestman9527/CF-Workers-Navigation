@@ -30,6 +30,7 @@ import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
 import { sameIdOrder, useSortableList } from '@/lib/sortable';
 import { cn } from '@/lib/utils';
 import { domainOf } from '@shared/search';
+import { findTagMatch, isSameTag } from '@shared/tags';
 
 import { BookmarkCardMenu } from './BookmarkCardMenu';
 import { categorySectionId } from './categoryBrowse';
@@ -81,11 +82,9 @@ export function CategoryAddButton({
 
 function isTagSelected(tagName: string, activeTag?: string, allTags?: Tag[]): boolean {
   if (!activeTag) return false;
-  const normalizedActive = activeTag.toLocaleLowerCase();
-  const normalizedTag = tagName.toLocaleLowerCase();
-  if (normalizedTag === normalizedActive) return true;
-  const matched = allTags?.find((item) => item.slug.toLocaleLowerCase() === normalizedActive);
-  return matched ? matched.name.toLocaleLowerCase() === normalizedTag : false;
+  if (isSameTag(tagName, activeTag)) return true;
+  const matched = findTagMatch(allTags, activeTag);
+  return matched ? isSameTag(matched.name, tagName) || isSameTag(matched.slug, tagName) : false;
 }
 
 function ExtraTagsPopover({

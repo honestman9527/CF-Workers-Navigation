@@ -1,4 +1,4 @@
-import { useTheme } from '@/hooks/useTheme';
+import { useTheme } from '@/hooks/useAppearance';
 import { cn } from '@/lib/utils';
 
 export function BrandIcon({ className }: { className?: string }) {

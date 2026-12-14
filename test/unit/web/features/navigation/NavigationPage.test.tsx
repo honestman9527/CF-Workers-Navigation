@@ -11,6 +11,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '@/api/client';
 import { Toaster } from '@/components/ui/toast';
 import { NavigationPage } from '@/features/navigation/NavigationPage';
+import { AppearanceDomSync } from '@/hooks/useAppearance';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
@@ -32,11 +33,6 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
 vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
-vi.mock('@/hooks/useBackground', () => ({ useBackground: () => {} }));
-vi.mock('@/hooks/useTheme', () => ({
-  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
-  useThemeEffect: () => {},
-}));
 vi.mock('@/api/client', () => ({
   api: {
     getBookmarks: vi.fn(),
@@ -81,6 +77,7 @@ function Host({ initial = {} }: { initial?: NavigationSearch }) {
     setLocation({ search, key: key ?? `entry-${++route.nextKey}` });
   return (
     <Provider store={store}>
+      <AppearanceDomSync />
       <NavigationPage />
       <Toaster />
     </Provider>
@@ -797,4 +794,56 @@ it('登录后可在分类或未分类下直接点击添加并自动预选对应�
   await act(async () => {});
   const dialog3 = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
   expect(dialog3.querySelector('#bookmark-category')?.textContent).toContain('未分类');
+});
+
+it('全量标签接口失败时，书签卡片与更多标签浮层仍按跨端规范化恒等式高亮并一致切换筛选', async () => {
+  vi.mocked(api.getTags).mockRejectedValue(new Error('标签服务暂时不可用'));
+  vi.mocked(api.getBookmarks).mockResolvedValue({
+    items: [
+      {
+        ...item(1, 'Node 指南'),
+        categoryId: 1,
+        categorySlug: '工具',
+        categoryName: '工具',
+        tags: ['Node.js', 'React', 'TypeScript', 'Web Dev'],
+      },
+    ],
+    total: 1,
+    nextCursor: null,
+  });
+
+  app = await mount(<Host initial={{ mode: 'site', tag: 'nodejs' }} />);
+
+  // 卡片上可见标签 Node.js 在全量标签失败时依然精确高亮
+  const nodeChip = [...app.container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === 'Node.js',
+  )!;
+  expect(nodeChip).toBeTruthy();
+  expect(nodeChip.getAttribute('aria-pressed')).toBe('true');
+
+  // 再次点击卡片标签取消筛选
+  await click(nodeChip);
+  expect(route.search.tag).toBeUndefined();
+
+  // 点击更多标签浮层中的 Web Dev，写入规范化 slug 且在再次挂载/更新后高亮
+  const moreButton = app.container.querySelector<HTMLButtonElement>(
+    '[aria-label="查看其余 1 个标签：Node 指南"]',
+  )!;
+  await click(moreButton);
+  const webDevChip = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === 'Web Dev',
+  )!;
+  expect(webDevChip).toBeTruthy();
+  await click(webDevChip);
+  expect(route.search.tag).toBe('web-dev');
+
+  // 重新打开更多标签浮层，Web Dev 呈激活态
+  const moreButtonAgain = app.container.querySelector<HTMLButtonElement>(
+    '[aria-label="查看其余 1 个标签：Node 指南"]',
+  )!;
+  await click(moreButtonAgain);
+  const activeWebDev = [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+    (btn) => btn.textContent?.trim() === 'Web Dev',
+  )!;
+  expect(activeWebDev.getAttribute('aria-pressed')).toBe('true');
 });

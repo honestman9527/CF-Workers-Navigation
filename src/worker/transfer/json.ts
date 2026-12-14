@@ -3,6 +3,7 @@ import type { CategorySystemKey } from '../../shared/api/types';
 import type { TransferBookmark, TransferCategory, TransferData } from './types';
 
 import { COMMON_CATEGORY_SYSTEM_KEY } from '../../shared/category-rules';
+import { dedupeTagNames } from '../../shared/tags';
 import { slugify } from '../slug';
 import { isHttpUrl } from '../validation';
 import { normalizeSqliteTimestamp } from './time';
@@ -48,14 +49,8 @@ function normalizeIconUrl(value: unknown): string | null {
 
 function normalizeTags(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  const tags = new Map<string, string>();
-  for (const raw of value) {
-    if (typeof raw !== 'string') continue;
-    const name = raw.trim().slice(0, MAX_TAG_NAME_LENGTH).trim();
-    const key = name.toLocaleLowerCase();
-    if (name && !tags.has(key)) tags.set(key, name);
-  }
-  return [...tags.values()].slice(0, 30);
+  const rawNames = value.filter((raw): raw is string => typeof raw === 'string');
+  return dedupeTagNames(rawNames, { maxLength: MAX_TAG_NAME_LENGTH, limit: 30 });
 }
 
 function normalizeCategorySlug(value: unknown): string | null {

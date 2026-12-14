@@ -1,11 +1,10 @@
 import type { AuthContext } from '@/features/auth/context';
 
-import { createRootRouteWithContext, Outlet } from '@tanstack/react-router';
+import { createRootRouteWithContext, Outlet, useLocation } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 
 import { Toaster } from '@/components/ui/toast';
-import { useAppearanceEffect } from '@/hooks/useAppearance';
-import { useThemeEffect } from '@/hooks/useTheme';
+import { AppearanceDomSync } from '@/hooks/useAppearance';
 
 const TanStackRouterDevtools = import.meta.env.DEV
   ? lazy(() =>
@@ -19,13 +18,14 @@ export const rootRoute = createRootRouteWithContext<{ auth: AuthContext }>()({
   component: RootLayout,
 });
 
-/** 各页面自持完整布局，根路由同步全局主题/外观变量并挂载唯一全局 Toaster；开发环境挂 Devtools。 */
+/** 各页面自持完整布局，根路由挂载唯一全局外观 DOM 同步适配器与 Toaster；开发环境挂 Devtools。 */
 function RootLayout() {
-  useThemeEffect();
-  useAppearanceEffect();
+  const { pathname } = useLocation();
+  const showWallpaper = !pathname.startsWith('/admin') && pathname !== '/login';
 
   return (
     <>
+      <AppearanceDomSync showWallpaper={showWallpaper} />
       <Outlet />
       <Toaster />
       {TanStackRouterDevtools ? (

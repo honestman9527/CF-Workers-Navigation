@@ -12,7 +12,7 @@ import { BrandIcon } from '@/features/layout/BrandIcon';
 import { createBookmarkFeedCache } from '@/features/navigation/bookmarkFeedCache';
 import { FeedContent } from '@/features/navigation/BookmarkSection';
 import { CommandPalette } from '@/features/navigation/CommandPalette';
-import { previewTheme } from '@/hooks/useTheme';
+import { AppearanceDomSync, useAppearanceDraft } from '@/hooks/useAppearance';
 
 import { mount } from '../../render';
 
@@ -127,15 +127,33 @@ describe('Phase 3 前端核心修复回归测试', () => {
 
   it('useTheme 消费者（BrandIcon）重新挂载不会冲掉设置页实时主题预览', async () => {
     const store = createStore();
-    previewTheme('dark', false);
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    let setShowIcon!: (show: boolean) => void;
+    let previewDark!: () => void;
+
+    function DraftHost() {
+      const { updateDraft } = useAppearanceDraft();
+      const [showIcon, setShow] = useState(false);
+      setShowIcon = setShow;
+      previewDark = () => updateDraft({ theme: 'dark' });
+      return (
+        <>
+          <AppearanceDomSync showWallpaper={false} />
+          {showIcon ? <BrandIcon /> : null}
+        </>
+      );
+    }
 
     app = await mount(
       <Provider store={store}>
-        <BrandIcon />
+        <DraftHost />
       </Provider>,
     );
+    await act(() => previewDark());
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    await act(() => setShowIcon(true));
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(app.container.querySelector('img')?.getAttribute('src')).toBe('/hm-dark.svg?v=1');
   });
 
   it('ConfirmDialog 在 busy=true 时拦截关闭操作', async () => {

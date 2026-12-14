@@ -5,10 +5,65 @@ import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
-import { defineConfig, type Plugin } from 'vite';
+import { build as viteBuild, defineConfig, type Plugin } from 'vite';
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.join(projectRoot, 'src/web');
+const sharedRoot = path.join(projectRoot, 'src/shared');
+
+/** 将复用 `@shared/theme` 的首屏防闪烁入口编译为自包含 IIFE 内联脚本。 */
+export async function compileAppearanceInitScript(): Promise<string> {
+  const result = await viteBuild({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: {
+        '@shared': sharedRoot,
+      },
+    },
+    build: {
+      write: false,
+      minify: true,
+      target: 'es2023',
+      lib: {
+        entry: path.join(webRoot, 'appearance-init.ts'),
+        formats: ['iife'],
+        name: '__navAppearanceInit',
+      },
+    },
+  });
+  const outputs = Array.isArray(result) ? result : [result];
+  for (const output of outputs) {
+    if ('output' in output) {
+      const chunk = output.output.find((item) => item.type === 'chunk');
+      if (chunk && chunk.type === 'chunk') {
+        return chunk.code.trim();
+      }
+    }
+  }
+  throw new Error('Failed to compile appearance init script');
+}
+
+function appearanceInitScript(): Plugin {
+  let compiledScript: string | null = null;
+  return {
+    name: 'navigation-appearance-init',
+    enforce: 'pre',
+    async buildStart() {
+      compiledScript = await compileAppearanceInitScript();
+    },
+    async transformIndexHtml() {
+      const script = compiledScript ?? (await compileAppearanceInitScript());
+      return [
+        {
+          tag: 'script',
+          children: script,
+          injectTo: 'head',
+        },
+      ];
+    },
+  };
+}
 
 function staticHeaders(): Plugin {
   return {
@@ -50,11 +105,17 @@ function staticHeaders(): Plugin {
 export default defineConfig({
   root: webRoot,
   publicDir: path.join(projectRoot, 'public'),
-  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss(), staticHeaders()],
+  plugins: [
+    appearanceInitScript(),
+    react(),
+    babel({ presets: [reactCompilerPreset()] }),
+    tailwindcss(),
+    staticHeaders(),
+  ],
   resolve: {
     alias: {
       '@': webRoot,
-      '@shared': path.join(projectRoot, 'src/shared'),
+      '@shared': sharedRoot,
     },
   },
   build: {

@@ -1,47 +1,87 @@
 // @vitest-environment jsdom
+import type { Bookmark, Category } from '@shared/api/types';
+
 import { act, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 
 import { DialogPanel } from '@/components/DialogPanel';
-import { CategorySelect } from '@/components/ui/category-select';
+import { BookmarkCopyPicker } from '@/features/categories/BookmarkCopyPicker';
+import { CategoryPicker } from '@/features/categories/CategoryPicker';
+import { CategoryTreeSelect } from '@/features/categories/CategoryTreeSelect';
 
-import { click, fill, mount } from '../../render';
+import { buttonWithText, click, fill, mount } from '../../render';
 
-const options = [
-  { value: '', label: '未分类' },
-  { value: 'cloud', label: '云服务', depth: 0 },
+const baseCategory: Category = {
+  id: 1,
+  name: '云服务',
+  slug: 'cloud',
+  parentId: null,
+  systemKey: null,
+  icon: null,
+  sortOrder: 0,
+  bookmarkCount: 1,
+  visibility: 'public',
+  effectiveVisibility: 'public',
+};
+
+const categories: Category[] = [
+  baseCategory,
   {
-    value: 'storage',
-    label: '云存储',
-    depth: 1,
-    parentValue: 'cloud',
-    path: '云服务 / 云存储',
-    private: true,
+    ...baseCategory,
+    id: 2,
+    name: '云存储',
+    slug: 'storage',
+    parentId: 1,
+    visibility: 'private',
+    effectiveVisibility: 'private',
   },
-  { value: 'server', label: '云服务器', depth: 1, parentValue: 'cloud', path: '云服务 / 云服务器' },
-  { value: 'dev', label: '开发', depth: 0 },
+  {
+    ...baseCategory,
+    id: 3,
+    name: '云服务器',
+    slug: 'server',
+    parentId: 1,
+    sortOrder: 1,
+  },
+  {
+    ...baseCategory,
+    id: 4,
+    name: '开发',
+    slug: 'dev',
+    sortOrder: 1,
+  },
+  {
+    ...baseCategory,
+    id: 10,
+    name: '常用',
+    slug: 'common',
+    systemKey: 'common',
+    sortOrder: -1,
+  },
 ];
-async function key(target: Element, key: string) {
+
+async function key(target: Element, keyName: string) {
   await act(() =>
-    target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })),
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key: keyName, bubbles: true, cancelable: true }),
+    ),
   );
 }
+
 const rows = () => [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')];
 
-it('分类树折叠与选择分离，搜索显示父级并恢复原折叠状态', async () => {
+it('直接消费领域分类列表：折叠与选择分离，搜索自动展开父级并恢复原折叠状态', async () => {
   const onChange = vi.fn();
   function Host() {
-    const [value, setValue] = useState('');
+    const [value, setValue] = useState<number | null>(null);
     return (
-      <CategorySelect
-        options={options}
+      <CategoryPicker
+        categories={categories.filter((item) => item.id !== 10)}
         value={value}
         onChange={(next) => {
           setValue(next);
           onChange(next);
         }}
-        label="选择分类"
-        placeholder="搜索分类"
       />
     );
   }
@@ -66,7 +106,7 @@ it('分类树折叠与选择分离，搜索显示父级并恢复原折叠状态'
     await key(input, 'ArrowDown');
     await key(document.activeElement!, 'ArrowDown');
     await key(document.activeElement!, 'Enter');
-    expect(onChange).toHaveBeenLastCalledWith('storage');
+    expect(onChange).toHaveBeenLastCalledWith(2);
     expect(document.activeElement).toBe(trigger);
     expect(trigger.textContent).toContain('云服务 / 云存储');
     await click(trigger);
@@ -80,19 +120,17 @@ it('分类树折叠与选择分离，搜索显示父级并恢复原折叠状态'
   }
 });
 
-it('分类树支持树键盘、空结果、Escape及禁用', async () => {
+it('两层分类树支持完整键盘导航、空结果、Escape 及禁用态', async () => {
   const onChange = vi.fn();
   let disable!: () => void;
   function Host() {
     const [disabled, setDisabled] = useState(false);
     disable = () => setDisabled(true);
     return (
-      <CategorySelect
-        options={options}
-        value=""
+      <CategoryPicker
+        categories={categories.filter((item) => item.id !== 10)}
+        value={null}
         onChange={onChange}
-        label="选择分类"
-        placeholder="搜索分类"
         disabled={disabled}
       />
     );
@@ -134,12 +172,13 @@ it('共享弹窗内 Escape 仅关闭分类树并恢复焦点', async () => {
   const onClose = vi.fn();
   const app = await mount(
     <DialogPanel open title="编辑书签" onClose={onClose}>
-      <CategorySelect
-        options={options}
-        value="storage"
+      <CategoryTreeSelect
+        categories={categories.filter((item) => item.id !== 10)}
+        selected={{ kind: 'categoryId', id: 2 }}
+        virtualItems={[{ id: 'uncategorized', label: '未分类', position: 'top' }]}
         label="选择分类"
         placeholder="搜索分类"
-        onChange={vi.fn()}
+        onSelect={vi.fn()}
       />
     </DialogPanel>,
   );
@@ -150,6 +189,58 @@ it('共享弹窗内 Escape 仅关闭分类树并恢复焦点', async () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(trigger);
     expect(document.querySelector('[role="tree"]')).toBeNull();
+  } finally {
+    await app.cleanup();
+  }
+});
+
+it('复制到分类复用同一树面板，保留内置常用快捷入口、当前分类禁选与继承私有提示', async () => {
+  const onCopy = vi.fn();
+  const bookmark = {
+    id: 7,
+    title: '对象存储文档',
+    url: 'https://storage.example.com',
+    categoryId: 2,
+    categorySlug: 'storage',
+    categoryName: '云存储',
+    visibility: 'public',
+    effectiveVisibility: 'private',
+    tags: [],
+  } as unknown as Bookmark;
+
+  const app = await mount(
+    <BookmarkCopyPicker bookmark={bookmark} categories={categories} onCopy={onCopy} />,
+  );
+  try {
+    const trigger = app.container.querySelector<HTMLButtonElement>(
+      '[aria-label="复制到分类：对象存储文档"]',
+    )!;
+    await click(trigger);
+
+    const tree = document.querySelector<HTMLElement>('[role="tree"]')!;
+    const noticeId = tree.getAttribute('aria-describedby');
+    expect(noticeId).toBeTruthy();
+    expect(document.getElementById(noticeId!)?.textContent).toContain('继承了私有权限');
+
+    // 当前所在二级分类自动展开且禁用，点击不触发复制
+    const currentRow = rows().find((row) => row.textContent?.includes('云存储'))!;
+    expect(currentRow.getAttribute('aria-disabled')).toBe('true');
+    expect(currentRow.textContent).toContain('当前');
+    await click(currentRow);
+    expect(onCopy).not.toHaveBeenCalled();
+
+    // 快捷复制到内置「常用」
+    await click(buttonWithText(document.body, '复制到「常用」'));
+    expect(onCopy).toHaveBeenLastCalledWith(10);
+
+    // 搜索并键盘选择「开发」分类直接回传数值 categoryId
+    await click(trigger);
+    const input = document.querySelector<HTMLInputElement>('input')!;
+    await fill(input, '开发');
+    await key(input, 'ArrowDown');
+    await key(document.activeElement!, 'Enter');
+    expect(onCopy).toHaveBeenLastCalledWith(4);
+    expect(document.activeElement).toBe(trigger);
   } finally {
     await app.cleanup();
   }

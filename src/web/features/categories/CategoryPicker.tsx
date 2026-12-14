@@ -1,12 +1,12 @@
 import type { Category } from '@shared/api/types';
 
-import { useMemo } from 'react';
+import { CategoryTreeSelect, type CategoryVirtualItem } from './CategoryTreeSelect';
 
-import { CategorySelect } from '@/components/ui/category-select';
+const UNCATEGORIZED_ITEM: readonly CategoryVirtualItem[] = [
+  { id: 'uncategorized', label: '未分类', position: 'top' },
+];
 
-import { categoryOptions } from '../selection/options';
-
-/** 后台编辑器分类单选，与筛选入口保持相同的层级和搜索方式。 */
+/** 表单分类单选：直接消费领域分类列表并按数值主键受控。 */
 export function CategoryPicker({
   categories,
   value,
@@ -20,19 +20,19 @@ export function CategoryPicker({
   disabled?: boolean;
   id?: string;
 }) {
-  const options = useMemo(
-    () => [{ value: '', label: '未分类' }, ...categoryOptions(categories)],
-    [categories],
-  );
-  const selected = categories.find((category) => category.id === value);
   return (
-    <CategorySelect
+    <CategoryTreeSelect
       id={id}
       disabled={disabled}
-      options={options}
-      value={selected?.slug ?? ''}
-      onChange={(slug) =>
-        onChange(categories.find((category) => category.slug === slug)?.id ?? null)
+      categories={categories}
+      selected={
+        value !== null
+          ? { kind: 'categoryId', id: value }
+          : { kind: 'virtual', id: 'uncategorized' }
+      }
+      virtualItems={UNCATEGORIZED_ITEM}
+      onSelect={(selection) =>
+        onChange(selection.kind === 'category' ? selection.category.id : null)
       }
       label="选择分类"
       placeholder="搜索分类或上级名称"

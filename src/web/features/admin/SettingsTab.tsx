@@ -19,11 +19,8 @@ import {
   MIN_BG_OVERLAY_OPACITY,
   normalizeHexColor,
   PALETTE_OPTIONS,
-  resolveTheme,
-  type Palette,
   type Settings,
   type Theme,
-  type ViewDensity,
 } from '@shared';
 import { useSetAtom } from 'jotai';
 import {
@@ -38,14 +35,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 
 import { api } from '@/api/client';
 import { DialogPanel } from '@/components/DialogPanel';
@@ -76,8 +66,7 @@ import {
   VisibilityField,
 } from '@/features/visibility/VisibilityField';
 import { useApiData } from '@/hooks/useApiData';
-import { appearancePreviewAtom, previewAppearance, useAppearance } from '@/hooks/useAppearance';
-import { previewTheme, themePreviewAtom, useTheme } from '@/hooks/useTheme';
+import { useAppearanceDraft, type AppearanceDraft } from '@/hooks/useAppearance';
 import { firstGlyph } from '@/lib/iconCache';
 import { cn } from '@/lib/utils';
 
@@ -264,15 +253,6 @@ function EngineFormDialog({
   );
 }
 
-type LocalAppearanceDraft = {
-  theme: Theme;
-  palette: Palette;
-  customPaletteColor: string;
-  density: ViewDensity;
-  bgOverlayOpacity: number;
-  bgBlur: number;
-};
-
 const THEME_MODES: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
   { value: 'light', label: '浅色', icon: Sun },
   { value: 'dark', label: '深色', icon: Moon },
@@ -281,23 +261,16 @@ const THEME_MODES: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
 
 export function SettingsTab() {
   const auth = useAuthContext();
-  const { theme, systemTheme, setTheme } = useTheme();
   const {
-    palette,
-    setPalette,
-    customPaletteColor,
-    setCustomPaletteColor,
-    density,
-    setDensity,
-    bgOverlayOpacity,
-    setBgOverlayOpacity,
-    bgBlur,
-    setBgBlur,
-  } = useAppearance();
+    draft: localDraft,
+    dirty: localDirty,
+    resolvedTheme: previewResolvedTheme,
+    updateDraft,
+    commitDraft,
+    resetDraft,
+  } = useAppearanceDraft();
   const cacheSettings = useSetAtom(updateSettingsCacheAtom);
   const cacheVisibilityDefaults = useSetAtom(setVisibilityDefaultsCacheAtom);
-  const setThemePreview = useSetAtom(themePreviewAtom);
-  const setAppearancePreview = useSetAtom(appearancePreviewAtom);
   const loadSettings = useCallback((signal: AbortSignal) => api.getSettings(signal), []);
   const {
     data: settings,
@@ -307,18 +280,7 @@ export function SettingsTab() {
     setData,
   } = useApiData(loadSettings, { onUnauthorized: () => void auth.logout() });
   const [draft, setDraft] = useState<Settings | null>(null);
-  const normalizedCustomColor = normalizeHexColor(customPaletteColor);
-  const normalizedOverlay = clampBgOverlayOpacity(bgOverlayOpacity);
-  const normalizedBlur = clampBgBlur(bgBlur);
-  const [localDraft, setLocalDraft] = useState<LocalAppearanceDraft>(() => ({
-    theme,
-    palette,
-    customPaletteColor: normalizedCustomColor,
-    density,
-    bgOverlayOpacity: normalizedOverlay,
-    bgBlur: normalizedBlur,
-  }));
-  const [hexInput, setHexInput] = useState(normalizedCustomColor);
+  const [hexInput, setHexInput] = useState(localDraft.customPaletteColor);
   const [hexInvalid, setHexInvalid] = useState(false);
   const [tab, setTab] = useState('appearance');
   const [saving, setSaving] = useState(false);
@@ -326,97 +288,10 @@ export function SettingsTab() {
   const [invalid, setInvalid] = useState<string | null>(null);
   const [engineDialog, setEngineDialog] = useState<{ engine?: SearchEngine } | null>(null);
 
-  const committedLocalRef = useRef<LocalAppearanceDraft>({
-    theme,
-    palette,
-    customPaletteColor: normalizedCustomColor,
-    density,
-    bgOverlayOpacity: normalizedOverlay,
-    bgBlur: normalizedBlur,
-  });
-  const localDraftRef = useRef(localDraft);
-  const systemThemeRef = useRef(systemTheme);
-
-  useLayoutEffect(() => {
-    localDraftRef.current = localDraft;
-    systemThemeRef.current = systemTheme;
-  }, [localDraft, systemTheme]);
-
   useEffect(() => {
-    const nextCommitted: LocalAppearanceDraft = {
-      theme,
-      palette,
-      customPaletteColor: normalizedCustomColor,
-      density,
-      bgOverlayOpacity: normalizedOverlay,
-      bgBlur: normalizedBlur,
-    };
-    const prev = committedLocalRef.current;
-    const current = localDraftRef.current;
-    const wasClean =
-      current.theme === prev.theme &&
-      current.palette === prev.palette &&
-      current.customPaletteColor === prev.customPaletteColor &&
-      current.density === prev.density &&
-      current.bgOverlayOpacity === prev.bgOverlayOpacity &&
-      current.bgBlur === prev.bgBlur;
-    committedLocalRef.current = nextCommitted;
-    if (wasClean) {
-      setLocalDraft(nextCommitted);
-      setHexInput(nextCommitted.customPaletteColor);
-      setHexInvalid(false);
-    }
-  }, [theme, palette, normalizedCustomColor, density, normalizedOverlay, normalizedBlur]);
-
-  useLayoutEffect(() => {
-    setThemePreview(localDraft.theme);
-    setAppearancePreview({
-      palette: localDraft.palette,
-      customPaletteColor: localDraft.customPaletteColor,
-      bgOverlayOpacity: localDraft.bgOverlayOpacity,
-      bgBlur: localDraft.bgBlur,
-    });
-    previewTheme(localDraft.theme, systemTheme === 'dark');
-    previewAppearance({
-      palette: localDraft.palette,
-      customPaletteColor: localDraft.customPaletteColor,
-      bgOverlayOpacity: localDraft.bgOverlayOpacity,
-      bgBlur: localDraft.bgBlur,
-    });
-  }, [
-    localDraft.theme,
-    systemTheme,
-    localDraft.palette,
-    localDraft.customPaletteColor,
-    localDraft.bgOverlayOpacity,
-    localDraft.bgBlur,
-    setThemePreview,
-    setAppearancePreview,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      setThemePreview(null);
-      setAppearancePreview(null);
-      const committed = committedLocalRef.current;
-      const latest = localDraftRef.current;
-      if (
-        latest.theme !== committed.theme ||
-        latest.palette !== committed.palette ||
-        latest.customPaletteColor !== committed.customPaletteColor ||
-        latest.bgOverlayOpacity !== committed.bgOverlayOpacity ||
-        latest.bgBlur !== committed.bgBlur
-      ) {
-        previewTheme(committed.theme, systemThemeRef.current === 'dark');
-        previewAppearance({
-          palette: committed.palette,
-          customPaletteColor: committed.customPaletteColor,
-          bgOverlayOpacity: committed.bgOverlayOpacity,
-          bgBlur: committed.bgBlur,
-        });
-      }
-    };
-  }, [setThemePreview, setAppearancePreview]);
+    setHexInput(localDraft.customPaletteColor);
+    setHexInvalid(false);
+  }, [localDraft.customPaletteColor]);
 
   useEffect(() => {
     if (settings) {
@@ -439,25 +314,17 @@ export function SettingsTab() {
   }, [rawBgUrl]);
 
   const serverDirty = JSON.stringify(draft) !== JSON.stringify(settings);
-  const localDirty =
-    localDraft.theme !== theme ||
-    localDraft.palette !== palette ||
-    localDraft.customPaletteColor !== normalizedCustomColor ||
-    localDraft.density !== density ||
-    localDraft.bgOverlayOpacity !== normalizedOverlay ||
-    localDraft.bgBlur !== normalizedBlur;
   const dirty = serverDirty || localDirty;
-  const previewResolvedTheme = resolveTheme(localDraft.theme, systemTheme === 'dark');
 
   function update(values: Partial<Settings>) {
     setDraft((current) => (current ? { ...current, ...values } : current));
     setInvalid(null);
     setError(null);
   }
-  function updateLocal(values: Partial<LocalAppearanceDraft>) {
-    setLocalDraft((current) => ({ ...current, ...values }));
+  function updateLocal(values: Partial<AppearanceDraft>) {
+    updateDraft(values);
     if (values.customPaletteColor !== undefined) {
-      setHexInput(values.customPaletteColor);
+      setHexInput(normalizeHexColor(values.customPaletteColor));
       setHexInvalid(false);
     }
     setError(null);
@@ -488,13 +355,7 @@ export function SettingsTab() {
         cacheVisibilityDefaults(saved);
       }
       if (localDirty) {
-        committedLocalRef.current = localDraft;
-        setTheme(localDraft.theme);
-        setPalette(localDraft.palette);
-        setCustomPaletteColor(localDraft.customPaletteColor);
-        setDensity(localDraft.density);
-        setBgOverlayOpacity(localDraft.bgOverlayOpacity);
-        setBgBlur(localDraft.bgBlur);
+        commitDraft();
       }
       pushToast('设置已保存', 'success');
     } catch (caught) {
@@ -1122,15 +983,7 @@ export function SettingsTab() {
                 disabled={saving || !dirty}
                 onClick={() => {
                   setDraft(settings);
-                  setLocalDraft({
-                    theme,
-                    palette,
-                    customPaletteColor: normalizedCustomColor,
-                    density,
-                    bgOverlayOpacity: normalizedOverlay,
-                    bgBlur: normalizedBlur,
-                  });
-                  setHexInput(normalizedCustomColor);
+                  resetDraft();
                   setHexInvalid(false);
                   setError(null);
                   setInvalid(null);

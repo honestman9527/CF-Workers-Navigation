@@ -12,6 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { CategoryPicker } from '@/features/categories/CategoryPicker';
 import { VisibilityField, useVisibilityDefaults } from '@/features/visibility/VisibilityField';
 import { isComposingKey } from '@/lib/keyboard';
+import { isSameTag } from '@shared/tags';
 
 import { useBookmarkEditor } from './useBookmarkEditor';
 
@@ -63,10 +64,11 @@ export function BookmarkForm({
     .filter(
       (item) =>
         !selectedTags.some(
-          (selected) => selected.toLocaleLowerCase() === item.name.toLocaleLowerCase(),
+          (selected) => isSameTag(selected, item.slug) || isSameTag(selected, item.name),
         ) &&
         (!tagDraft.trim() ||
-          item.name.toLocaleLowerCase().includes(tagDraft.trim().toLocaleLowerCase())),
+          item.name.toLocaleLowerCase().includes(tagDraft.trim().toLocaleLowerCase()) ||
+          item.slug.toLocaleLowerCase().includes(tagDraft.trim().toLocaleLowerCase())),
     )
     .slice(0, 8);
 

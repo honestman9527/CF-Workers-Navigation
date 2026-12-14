@@ -206,3 +206,45 @@ it('新建模式传入 defaultCategoryId 时自动提交对应分类', async () 
     }),
   );
 });
+
+it('按跨端规范化恒等式去重输入标签并过滤同义候选推荐', async () => {
+  const onSubmit = vi.fn<(input: BookmarkInput) => Promise<void>>().mockResolvedValue();
+  app = await mount(
+    <BookmarkForm
+      open
+      bookmark={bookmark}
+      availableTags={[
+        { id: 1, name: 'nodejs', slug: 'nodejs', bookmarkCount: 5 },
+        { id: 2, name: 'web-dev', slug: 'web-dev', bookmarkCount: 3 },
+        { id: 3, name: 'TypeScript', slug: 'typescript', bookmarkCount: 2 },
+      ]}
+      onClose={vi.fn()}
+      onSubmit={onSubmit}
+    />,
+  );
+  const input = app.container.querySelector<HTMLInputElement>('#bookmark-tags')!;
+  await fill(input, 'Node.js');
+  await act(() =>
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    ),
+  );
+  // 候选推荐不应再展示与 Node.js 规范化等价的 nodejs
+  expect(
+    [...app.container.querySelectorAll('button')].some(
+      (btn) => btn.textContent?.trim() === '+ nodejs',
+    ),
+  ).toBe(false);
+  expect(
+    [...app.container.querySelectorAll('button')].some(
+      (btn) => btn.textContent?.trim() === '+ TypeScript',
+    ),
+  ).toBe(true);
+
+  // 继续输入等价的 nodejs 与 Web Dev / web-dev，保存时仅保留首次出现的展示名
+  await fill(input, 'nodejs, Web Dev, web-dev');
+  await submit();
+  expect(onSubmit).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tags: ['React', 'Node.js', 'Web Dev'] }),
+  );
+});

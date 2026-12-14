@@ -1,5 +1,5 @@
 import { Combobox } from '@base-ui/react/combobox';
-import { Check, ChevronDown, LockKeyhole, Search } from 'lucide-react';
+import { Check, ChevronDown, Search } from 'lucide-react';
 
 import {
   matchOption,
@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import { Button } from './button';
 import { Input } from './input';
 
-/** 后台可搜索单选：使用 shadcn 按钮、输入框与 Base UI 键盘交互。 */
+/** 平级可搜索单选（用于标签筛选等扁平列表，使用 Base UI Combobox 键盘交互）。 */
 export function SearchSelect({
   options,
   value,
@@ -74,38 +74,10 @@ export function SearchSelect({
                   value={option}
                   className="flex min-h-11 cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-selected:font-medium"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0"
-                    style={{ width: Math.min(option.depth ?? 0, 4) * 12 }}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate">{option.label}</span>
-                      {option.private ? (
-                        <LockKeyhole
-                          aria-label="仅登录可见"
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                        />
-                      ) : null}
-                    </span>
-                    {option.depth ? (
-                      <span
-                        className="block truncate text-xs text-muted-foreground"
-                        title={option.path}
-                      >
-                        {option.path}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className="min-w-0 flex-1 truncate">{option.label}</span>
                   {option.hint ? (
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                       {option.hint}
-                    </span>
-                  ) : null}
-                  {option.depth !== undefined ? (
-                    <span className="shrink-0 text-xs text-muted-foreground">
-                      {option.depth + 1} 级
                     </span>
                   ) : null}
                   <span className="grid size-4 shrink-0 place-items-center">

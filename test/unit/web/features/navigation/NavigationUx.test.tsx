@@ -24,12 +24,14 @@ import {
   customPaletteColorAtom,
   frontSidebarOpenAtom,
   paletteAtom,
+  themeAtom,
   viewDensityAtom,
 } from '@/features/settings/store';
+import { AppearanceDomSync } from '@/hooks/useAppearance';
 
 import { buttonWithText, click, fill, mount } from '../../render';
 
-const { auth, route, navigate, themeState } = vi.hoisted(() => ({
+const { auth, route, navigate } = vi.hoisted(() => ({
   auth: { authed: false, logout: vi.fn() },
   route: {
     search: {} as NavigationSearch,
@@ -38,10 +40,6 @@ const { auth, route, navigate, themeState } = vi.hoisted(() => ({
     setSearch: (_value: NavigationSearch, _key?: string) => {},
   },
   navigate: vi.fn(),
-  themeState: {
-    theme: 'light' as 'light' | 'dark' | 'system',
-    setTheme: vi.fn(),
-  },
 }));
 
 vi.mock('@tanstack/react-router', () => ({
@@ -53,14 +51,6 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => auth }));
 vi.mock('@/features/layout/BrandIcon', () => ({
   BrandIcon: () => <span data-testid="brand-icon" />,
-}));
-vi.mock('@/hooks/useTheme', () => ({
-  useTheme: () => ({
-    theme: themeState.theme,
-    resolvedTheme: themeState.theme === 'dark' ? 'dark' : 'light',
-    setTheme: themeState.setTheme,
-  }),
-  useThemeEffect: () => {},
 }));
 vi.mock('@/api/client', () => ({
   api: {
@@ -132,6 +122,7 @@ function Host({
     setLocation({ search, key: key ?? `entry-${++route.nextKey}` });
   return (
     <Provider store={store}>
+      <AppearanceDomSync />
       <NavigationPage />
       <Toaster />
     </Provider>
@@ -149,7 +140,6 @@ beforeEach(() => {
   document.documentElement.style.removeProperty('--bg-image');
   route.nextKey = 0;
   auth.authed = false;
-  themeState.theme = 'light';
   Element.prototype.scrollIntoView = vi.fn();
   window.scrollTo = vi.fn();
   vi.spyOn(window, 'open').mockImplementation(() => null);
@@ -282,7 +272,7 @@ it('卡片展示最多 3 个可点击标签微章、所属分类与私有标识�
   )!;
   expect(extraPopup).not.toBeNull();
   await click(buttonWithText(extraPopup, 'ExtraTag'));
-  expect(route.search).toMatchObject({ mode: 'site', tag: 'ExtraTag' });
+  expect(route.search).toMatchObject({ mode: 'site', tag: 'extratag' });
 
   // 命令面板支持 #标签 检索并切换筛选
   await act(() => {
@@ -498,7 +488,8 @@ it('统一主题与主题色菜单精简去除重复项并应用到根节点，�
     el.textContent?.includes('暗色'),
   )!;
   await click(darkRadio);
-  expect(themeState.setTheme).toHaveBeenCalledWith('dark');
+  expect(store.get(themeAtom)).toBe('dark');
+  expect(document.documentElement.classList.contains('dark')).toBe(true);
 
   if (trigger.getAttribute('aria-expanded') !== 'true') await click(trigger);
   const activePopover = document.querySelector<HTMLElement>(

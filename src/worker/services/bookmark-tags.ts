@@ -5,8 +5,8 @@ import type { Db } from '../types';
 
 import { inArray, sql } from 'drizzle-orm';
 
+import { dedupeTagNames, normalizeTagSlug } from '../../shared/tags';
 import { bookmarks, bookmarkTags, tags } from '../schema';
-import { slugify } from '../slug';
 
 // D1 allows 100 bound parameters per statement. Tag and relation inserts bind
 // two values per row; retain headroom and the existing cross-batch grouping.
@@ -19,13 +19,10 @@ type ReplaceBookmarkTags = (entries: readonly BookmarkTagWrite[]) => Promise<voi
 const MAX_TAG_NAME_LENGTH = 40;
 
 function cleanTagNames(names: readonly string[]): Array<{ name: string; slug: string }> {
-  const unique = new Map<string, string>();
-  for (const raw of names) {
-    const name = raw.trim().slice(0, MAX_TAG_NAME_LENGTH).trim();
-    const slug = slugify(name);
-    if (name && slug && !unique.has(slug)) unique.set(slug, name);
-  }
-  return [...unique].slice(0, 30).map(([slug, name]) => ({ slug, name }));
+  return dedupeTagNames(names, { maxLength: MAX_TAG_NAME_LENGTH, limit: 30 }).map((name) => ({
+    name,
+    slug: normalizeTagSlug(name),
+  }));
 }
 
 /** Ordinary saves include these statements in the same batch as the bookmark write. */

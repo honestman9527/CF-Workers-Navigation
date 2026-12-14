@@ -91,19 +91,3 @@ export function flattenCategoryTree(
   }
   return result;
 }
-
-/** 返回目标 slug 分类的所有祖先 id（含自身），用于自动展开选中路径。 */
-export function ancestorIds(categories: Category[], targetSlug: string | undefined): number[] {
-  if (!targetSlug || targetSlug === 'uncategorized') return [];
-  const bySlug = new Map(categories.map((category) => [category.slug, category]));
-  const byId = new Map(categories.map((category) => [category.id, category]));
-  const target = bySlug.get(targetSlug);
-  if (!target) return [];
-  const ids: number[] = [];
-  let current: Category | undefined = target;
-  while (current) {
-    ids.push(current.id);
-    current = current.parentId !== null ? byId.get(current.parentId) : undefined;
-  }
-  return ids;
-}

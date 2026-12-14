@@ -4,7 +4,7 @@
 
 项目由 Cloudflare Worker、D1 和 React Web 组成，Web 构建产物输出到 `dist/web`。`wrangler.jsonc` 将该目录配置为静态资源，并启用单页应用回退；`/api`、`/api/*` 和 `/health` 先进入 Worker，其余静态资源由 Cloudflare 静态资源路由提供。Worker 不再手动回退或读取前端静态文件。
 
-`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点和 API 客户端位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖、前台依赖 `features/admin`，以及共享书签 Hook（`features/bookmarks/use*.ts`）依赖 `components/ui` 或后台呈现；覆盖相对路径与项目别名。Web 统一使用 `@/*` 路径别名与 `ES2023` 编译目标，按功能组织在 `src/web/features/`（前台 `features/navigation/`、后台 `features/admin/`），前后台共享 `src/web/components/ui` 精简基础组件、`DialogPanel`、`ConfirmDialog`、`BookmarkForm`、`BookmarkCopyPicker`、`ThemePaletteControls` 及根布局全局 `Toaster`；书签编辑状态与提交规则提取到 `useBookmarkEditor`，组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
+`src/worker/index.ts` 导出 Hono 应用。路由负责 HTTP 参数验证和响应，`src/worker/services/` 负责业务规则与 D1 访问，`src/worker/transfer/` 负责备份格式。跨端 DTO、端点、API 客户端、主题推导（`src/shared/theme.ts`）与标签规范化恒等式（`src/shared/tags.ts`）位于 `src/shared/`。Oxlint 限制 shared 反向依赖运行时、Worker/Web 相互依赖、前台依赖 `features/admin`，以及共享书签 Hook（`features/bookmarks/use*.ts`）依赖 `components/ui` 或后台呈现；覆盖相对路径与项目别名。Web 统一使用 `@/*` 路径别名与 `ES2023` 编译目标，按功能组织在 `src/web/features/`（前台 `features/navigation/`、后台 `features/admin/`），前后台共享 `src/web/components/ui` 精简基础组件、`DialogPanel`、`ConfirmDialog`、`BookmarkForm`、`CategoryTreeSelect`（表单选分类、后台分类筛选与 `BookmarkCopyPicker` 共用）、`ThemePaletteControls` 及根布局全局 `Toaster`；书签编辑状态与提交规则提取到 `useBookmarkEditor`，组件与视觉规范见 [DESIGN.md](../DESIGN.md)。
 
 Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflare Worker、浏览器和共享代码的运行时类型。测试统一放在 `test/`，分为 `unit/` 和 `worker/`。
 
@@ -16,7 +16,7 @@ Worker、Web、shared 分别使用独立的 TypeScript 配置，隔离 Cloudflar
 
 Wrangler 配置中的绑定声明生成到 `src/worker/bindings.d.ts`；密钥声明单独维护在 `src/worker/env.d.ts`（可选的 `SESSION_SECRET` 补充在 `src/worker/types.ts`）。生成与一致性检查命令见[使用与本地开发](usage.md#常用命令)。
 
-Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设置 `base-uri 'none'`，按最终 HTML 计算内联主题初始化脚本的 SHA-256；自定义图标和背景图片允许 `'self' https: http:`（不再放行 `data:` 图片），动态样式保留内联支持。静态页面禁止嵌入框架，并设置 `nosniff`、`no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups` 与 `Cross-Origin-Resource-Policy: same-origin`；API 响应头契约见 [API 与权限](api.md#基础规则)。带内容哈希的 `/assets/*` 使用一年 `immutable` 浏览器缓存，静态图标（`/favicon.ico`、`/hm-*.svg`、`/icons/*`）使用 7 天 + 30 天 `stale-while-revalidate` 缓存，HTML 继续按平台默认规则重新验证。
+Web 构建通过前置插件直接编译复用 `src/shared/theme.ts` 的 `src/web/appearance-init.ts` 并注入首屏防闪烁内联脚本，再由后置插件自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设置 `base-uri 'none'`，按最终 HTML 计算内联主题初始化脚本的 SHA-256；自定义图标和背景图片允许 `'self' https: http:`（不再放行 `data:` 图片），动态样式保留内联支持。静态页面禁止嵌入框架，并设置 `nosniff`、`no-referrer`、`Permissions-Policy`、`Cross-Origin-Opener-Policy: same-origin-allow-popups` 与 `Cross-Origin-Resource-Policy: same-origin`；API 响应头契约见 [API 与权限](api.md#基础规则)。带内容哈希的 `/assets/*` 使用一年 `immutable` 浏览器缓存，静态图标（`/favicon.ico`、`/hm-*.svg`、`/icons/*`）使用 7 天 + 30 天 `stale-while-revalidate` 缓存，HTML 继续按平台默认规则重新验证。
 
 ## 图标代理与多级缓存
 
@@ -62,4 +62,4 @@ Web 构建自动生成静态资源 `_headers`：CSP 仅允许本站脚本并设�
 
 认证状态切换会重建 RouterProvider 及导航页，卸载原身份的列表、分类、标签与编辑状态，并使全局 API 请求失效。服务端按 `SESSION_SECRET` 在模块内缓存导入后的 HMAC `CryptoKey` 以减少重复密钥导入开销，并独立验证每次请求的权限，认证协议见 [API 与权限](api.md#基础规则)；会话检查失败时的页面恢复行为见[使用与本地开发](usage.md#分类浏览与轻管理)。
 
-公开设置按 Jotai store 合并正在进行的请求；已保存设置会使较早的读取结果失效。公开设置可缓存复用，私有内容不进入 localStorage。新建分类/书签的默认访问权限（`useVisibilityDefaults`）同样通过 Jotai 共享缓存并随 `bootstrap` 与后台保存刷新，登出或会话失效时立即清空，避免每次打开新建/编辑弹窗重复请求。存储失败时主题偏好回退到页面内存；重试入口与可见行为见[使用与本地开发](usage.md#产品页面)。
+公开设置按 Jotai store 合并正在进行的请求；已保存设置会使较早的读取结果失效。公开设置可缓存复用，私有内容不进入 localStorage。明暗主题、预设/自定义主题色、视图密度、壁纸遮罩与模糊度、前后台桌面侧边栏折叠偏好及后台设置页预览草稿统一收敛在 `src/web/features/settings/store.ts` 与 `src/web/hooks/useAppearance.ts` 的 Jotai 状态作用域内：仅根路由布局（`__root.tsx`）挂载唯一 `AppearanceDomSync` 负责系统主题监听、根元素配色变量与前台壁纸同步；设置页草稿激活期间来自侧边栏或命令面板的即时写入会同步协调持久化基准与当前草稿，离开设置页未保存时自动丢弃未提交字段；本地存储受限时全部外观与侧边栏偏好统一回退至会话内存。新建分类/书签的默认访问权限（`useVisibilityDefaults`）同样通过 Jotai 共享缓存并随 `bootstrap` 与后台保存刷新，登出或会话失效时立即清空，避免每次打开新建/编辑弹窗重复请求；重试入口与可见行为见[使用与本地开发](usage.md#产品页面)。

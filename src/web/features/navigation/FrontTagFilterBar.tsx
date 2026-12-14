@@ -6,6 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { sortTagsByPopularity } from '@/features/selection/options';
 import { isComposingKey } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
+import { findTagMatch, isSameTag, normalizeTagSlug, resolveTagFilterSlug } from '@shared/tags';
 
 import { FrontButton } from './controls';
 
@@ -59,21 +60,18 @@ export function FrontTagFilterBar({
 
   const sortedTags = useMemo(() => sortTagsByPopularity(tags), [tags]);
 
-  const matchedSelected = useMemo(() => {
-    if (!selectedTag) return undefined;
-    const lower = selectedTag.toLocaleLowerCase();
-    return sortedTags.find(
-      (item) => item.slug.toLocaleLowerCase() === lower || item.name.toLocaleLowerCase() === lower,
-    );
-  }, [sortedTags, selectedTag]);
+  const matchedSelected = useMemo(
+    () => findTagMatch(sortedTags, selectedTag),
+    [sortedTags, selectedTag],
+  );
 
-  const selectedKey = matchedSelected?.slug ?? selectedTag;
+  const selectedKey = selectedTag ? resolveTagFilterSlug(selectedTag, sortedTags) : undefined;
 
   const { chips, hiddenCount } = useMemo(() => {
     const popular = sortedTags.filter((tag) => tag.bookmarkCount > 0).slice(0, MAX_QUICK_TAGS);
     const hasSelectedInPopular =
       selectedKey !== undefined &&
-      popular.some((tag) => tag.slug.toLocaleLowerCase() === selectedKey.toLocaleLowerCase());
+      popular.some((tag) => isSameTag(tag.slug, selectedKey) || isSameTag(tag.name, selectedKey));
 
     const quickTags =
       selectedKey && !hasSelectedInPopular
@@ -111,7 +109,7 @@ export function FrontTagFilterBar({
     const tagChips: QuickChip[] = quickTags.map((tag) => {
       const active =
         selectedKey !== undefined &&
-        tag.slug.toLocaleLowerCase() === selectedKey.toLocaleLowerCase();
+        (isSameTag(tag.slug, selectedKey) || isSameTag(tag.name, selectedKey));
       return {
         key: `tag:${tag.slug}`,
         kind: 'tag',
@@ -127,9 +125,11 @@ export function FrontTagFilterBar({
       };
     });
 
-    const visibleTagSlugs = new Set(quickTags.map((item) => item.slug.toLocaleLowerCase()));
+    const visibleTagSlugs = new Set(
+      quickTags.map((item) => normalizeTagSlug(item.slug) || item.slug.toLocaleLowerCase()),
+    );
     const hidden = sortedTags.filter(
-      (item) => !visibleTagSlugs.has(item.slug.toLocaleLowerCase()),
+      (item) => !visibleTagSlugs.has(normalizeTagSlug(item.slug) || item.slug.toLocaleLowerCase()),
     ).length;
 
     return {
@@ -428,7 +428,7 @@ export function FrontTagFilterBar({
               filteredTags.map((tag) => {
                 const active =
                   selectedKey !== undefined &&
-                  tag.slug.toLocaleLowerCase() === selectedKey.toLocaleLowerCase();
+                  (isSameTag(tag.slug, selectedKey) || isSameTag(tag.name, selectedKey));
                 return (
                   <button
                     key={tag.id}

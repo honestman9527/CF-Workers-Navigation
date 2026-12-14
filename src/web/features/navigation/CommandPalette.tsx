@@ -44,6 +44,7 @@ import { isComposingKey } from '@/lib/keyboard';
 import { cn } from '@/lib/utils';
 import { COMMON_CATEGORY_SYSTEM_KEY } from '@shared/category-rules';
 import { domainOf } from '@shared/search';
+import { isSameTag } from '@shared/tags';
 
 type PaletteEntry = {
   id: string;
@@ -378,8 +379,7 @@ export function CommandPalette({
       for (const tag of matchedTags) {
         const isCurrent =
           activeTag !== undefined &&
-          (activeTag.toLocaleLowerCase() === tag.slug.toLocaleLowerCase() ||
-            activeTag.toLocaleLowerCase() === tag.name.toLocaleLowerCase());
+          (isSameTag(activeTag, tag.slug) || isSameTag(activeTag, tag.name));
         tagEntries.push({
           id: `tag-${tag.id}`,
           group: 'tags',

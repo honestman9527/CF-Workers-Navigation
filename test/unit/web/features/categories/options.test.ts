@@ -2,9 +2,8 @@ import type { Category } from '@shared/api/types';
 
 import { expect, it } from 'vitest';
 
-import { descendantTotals } from '@/features/categories/tree';
+import { buildCategoryTree, descendantTotals } from '@/features/categories/tree';
 import {
-  categoryOptions,
   matchOption,
   retainSelectedOption,
   sortTagsByPopularity,
@@ -24,7 +23,7 @@ const root: Category = {
   effectiveVisibility: 'public',
 };
 
-it('保留排序、缺失父级和权限信息，搜索父级时能定位后代', () => {
+it('构建分类树保留排序与孤儿节点兜底，并汇总后代书签总数', () => {
   const categories = [
     {
       ...root,
@@ -38,12 +37,9 @@ it('保留排序、缺失父级和权限信息，搜索父级时能定位后代'
     root,
     { ...root, id: 4, parentId: 999, name: '其他', slug: 'other', sortOrder: 1 },
   ];
-  const options = categoryOptions(categories);
-  expect(options.map((option) => option.value)).toEqual(['dev', 'front', 'react', 'other']);
-  expect(options[2]).toMatchObject({ path: '开发 / 前端 / React', depth: 2, private: true });
-  expect(options[3]).toMatchObject({ path: '其他', depth: 0 });
-  expect(matchOption(options[2], '开发 REACT')).toBe(true);
-  expect(matchOption(options[2], '开发 后端')).toBe(false);
+  const tree = buildCategoryTree(categories);
+  expect(tree.map((node) => node.slug)).toEqual(['dev', 'other']);
+  expect(tree[0]!.children[0]!.children[0]!.slug).toBe('react');
   expect([...descendantTotals(categories)]).toEqual([
     [3, 2],
     [2, 4],

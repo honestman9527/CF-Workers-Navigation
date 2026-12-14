@@ -23,11 +23,6 @@ vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
 vi.mock('@/hooks/useSettings', () => ({
   useSettings: () => ({ settings: null, loading: false, error: null, retry: vi.fn() }),
 }));
-vi.mock('@/hooks/useBackground', () => ({ useBackground: () => {} }));
-vi.mock('@/hooks/useTheme', () => ({
-  useTheme: () => ({ theme: 'light', setTheme: vi.fn() }),
-  useThemeEffect: () => {},
-}));
 vi.mock('@/api/client', () => ({
   api: {
     getCategories: vi.fn(),

@@ -10,6 +10,7 @@ import type { Db } from '../types';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { UNCATEGORIZED_SLUG } from '../../shared/api/types';
+import { normalizeTagSlug } from '../../shared/tags';
 import {
   decodeListCursor,
   decodeManualListCursor,
@@ -148,7 +149,7 @@ function buildFilter(filter: BookmarkFilter, authed: boolean) {
     ? sql`AND EXISTS (
         SELECT 1 FROM bookmark_tags filter_bt
         INNER JOIN tags filter_t ON filter_t.id = filter_bt.tag_id
-        WHERE filter_bt.bookmark_id = b.id AND filter_t.slug = ${slugify(filter.tag)}
+        WHERE filter_bt.bookmark_id = b.id AND filter_t.slug = ${normalizeTagSlug(filter.tag)}
       )`
     : sql``;
   const untaggedCondition = filter.untagged

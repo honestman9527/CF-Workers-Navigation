@@ -1,11 +1,13 @@
 import type { PublicSettings } from '@shared/api/types';
 
 import {
+  ADMIN_SIDEBAR_STORAGE_KEY,
   BG_BLUR_STORAGE_KEY,
   BG_OVERLAY_OPACITY_STORAGE_KEY,
   clampBgBlur,
   clampBgOverlayOpacity,
   CUSTOM_PALETTE_COLOR_STORAGE_KEY,
+  DEFAULT_ADMIN_SIDEBAR_OPEN,
   DEFAULT_BG_BLUR,
   DEFAULT_BG_OVERLAY_OPACITY,
   DEFAULT_CUSTOM_PALETTE_COLOR,
@@ -17,6 +19,7 @@ import {
   isPalette,
   isTheme,
   isViewDensity,
+  LEGACY_THEME_STORAGE_KEY,
   normalizeHexColor,
   PALETTE_STORAGE_KEY,
   parseBgBlur,
@@ -33,8 +36,6 @@ import { atomWithStorage } from 'jotai/utils';
 
 import { ApiError, api } from '@/api/client';
 
-/** 旧主题存储 key：首次以新 key 写入时迁移，随后清理。 */
-const LEGACY_THEME_STORAGE_KEY = 'nav-theme';
 let memoryTheme = DEFAULT_THEME;
 let themePersistenceFailed = false;
 
@@ -211,6 +212,18 @@ export const frontSidebarOpenAtom = atomWithStorage<boolean>(
   createResilientStorage<boolean>(
     DEFAULT_FRONT_SIDEBAR_OPEN,
     (raw) => parseSidebarOpen(raw, DEFAULT_FRONT_SIDEBAR_OPEN),
+    (value) => String(value),
+  ),
+  { getOnInit: true },
+);
+
+/** 后台桌面侧边栏展开偏好：纳入同一韧性存储体系，存储不可用时回退至当前会话内存。 */
+export const adminSidebarOpenAtom = atomWithStorage<boolean>(
+  ADMIN_SIDEBAR_STORAGE_KEY,
+  DEFAULT_ADMIN_SIDEBAR_OPEN,
+  createResilientStorage<boolean>(
+    DEFAULT_ADMIN_SIDEBAR_OPEN,
+    (raw) => parseSidebarOpen(raw, DEFAULT_ADMIN_SIDEBAR_OPEN),
     (value) => String(value),
   ),
   { getOnInit: true },

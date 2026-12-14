@@ -4,6 +4,8 @@ export type ThemeStorageReader = (key: string) => string | null;
 
 export const DEFAULT_THEME: Theme = 'light';
 export const THEME_STORAGE_KEY = 'lacquer-shift-theme';
+/** 旧主题存储 key：首次以新 key 写入时迁移，随后清理。 */
+export const LEGACY_THEME_STORAGE_KEY = 'nav-theme';
 
 export type PresetPalette = 'indigo' | 'emerald' | 'amber' | 'rose';
 export type Palette = PresetPalette | 'custom';
@@ -238,4 +240,91 @@ export function resolveThemePreference(
 export function resolvePalettePreference(read: ThemeStorageReader): Palette {
   const current = read(PALETTE_STORAGE_KEY);
   return isPalette(current) ? current : DEFAULT_PALETTE;
+}
+
+export type AppearanceSnapshot = {
+  preference: Theme;
+  resolvedTheme: ResolvedTheme;
+  palette: Palette;
+  customTokens: CustomPaletteTokens | null;
+  bgOverlayOpacity: number;
+  bgBlur: number;
+};
+
+export type AppearanceDomTarget = {
+  root: {
+    classList: { add: (...tokens: string[]) => void; remove: (...tokens: string[]) => void };
+    dataset: Record<string, string | undefined>;
+    style: {
+      colorScheme: string;
+      setProperty: (property: string, value: string) => void;
+      removeProperty: (property: string) => unknown;
+    };
+  };
+  colorSchemeMeta?: { setAttribute: (name: string, value: string) => void } | null;
+  favicon?: { setAttribute: (name: string, value: string) => void } | null;
+};
+
+const CUSTOM_PALETTE_CSS_VARS = [
+  '--custom-primary',
+  '--custom-primary-hover',
+  '--custom-primary-fg',
+  '--custom-primary-dark',
+  '--custom-primary-dark-hover',
+  '--custom-primary-dark-fg',
+] as const;
+
+/** 从存储读取器与系统偏好解析完整的首屏外观快照。 */
+export function resolveInitialAppearance(
+  read: ThemeStorageReader,
+  prefersDark: boolean,
+): AppearanceSnapshot {
+  const preference = resolveThemePreference(read, [LEGACY_THEME_STORAGE_KEY]);
+  const resolvedTheme = resolveTheme(preference, prefersDark);
+  const palette = resolvePalettePreference(read);
+  const customTokens =
+    palette === 'custom' ? deriveCustomPaletteTokens(resolveCustomPaletteColor(read)) : null;
+  return {
+    preference,
+    resolvedTheme,
+    palette,
+    customTokens,
+    bgOverlayOpacity: parseBgOverlayOpacity(read(BG_OVERLAY_OPACITY_STORAGE_KEY)),
+    bgBlur: parseBgBlur(read(BG_BLUR_STORAGE_KEY)),
+  };
+}
+
+/** 将外观快照幂等应用到文档根元素、color-scheme meta 与站点图标。首屏脚本与运行时共用。 */
+export function applyAppearanceToDocument(
+  target: AppearanceDomTarget,
+  snapshot: AppearanceSnapshot,
+) {
+  const { root, colorSchemeMeta, favicon } = target;
+  colorSchemeMeta?.setAttribute(
+    'content',
+    snapshot.preference === 'system' ? 'light dark' : snapshot.preference,
+  );
+  root.classList.remove('dark', 'light');
+  root.classList.add(snapshot.resolvedTheme);
+  root.style.colorScheme = snapshot.resolvedTheme;
+  root.dataset.palette = snapshot.palette;
+  if (snapshot.palette === 'custom' && snapshot.customTokens) {
+    const tokens = snapshot.customTokens;
+    root.style.setProperty('--custom-primary', tokens.lightPrimary);
+    root.style.setProperty('--custom-primary-hover', tokens.lightHover);
+    root.style.setProperty('--custom-primary-fg', tokens.lightForeground);
+    root.style.setProperty('--custom-primary-dark', tokens.darkPrimary);
+    root.style.setProperty('--custom-primary-dark-hover', tokens.darkHover);
+    root.style.setProperty('--custom-primary-dark-fg', tokens.darkForeground);
+  } else {
+    for (const key of CUSTOM_PALETTE_CSS_VARS) {
+      root.style.removeProperty(key);
+    }
+  }
+  root.style.setProperty(
+    '--bg-overlay-opacity',
+    String(clampBgOverlayOpacity(snapshot.bgOverlayOpacity)),
+  );
+  root.style.setProperty('--bg-blur', `${clampBgBlur(snapshot.bgBlur)}px`);
+  favicon?.setAttribute('href', `/hm-${snapshot.resolvedTheme}.svg?v=1`);
 }

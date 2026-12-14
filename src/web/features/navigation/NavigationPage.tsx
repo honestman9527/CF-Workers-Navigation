@@ -46,10 +46,8 @@ import { buildCategoryTree, descendantTotals } from '@/features/categories/tree'
 import { BrandIcon } from '@/features/layout/BrandIcon';
 import { AppearancePopover } from '@/features/settings/ThemePaletteControls';
 import { useApiData } from '@/hooks/useApiData';
-import { useAppearance, useAppearanceEffect } from '@/hooks/useAppearance';
-import { useBackground } from '@/hooks/useBackground';
+import { useAppearance, useTheme } from '@/hooks/useAppearance';
 import { useSettings } from '@/hooks/useSettings';
-import { useTheme, useThemeEffect } from '@/hooks/useTheme';
 import {
   canFocusSearch,
   isCommandPaletteShortcut,
@@ -65,6 +63,7 @@ import {
   normalizeNavigateUrl,
   parseBangQuery,
 } from '@shared/search';
+import { findTagMatch, isSameTag, resolveTagFilterSlug } from '@shared/tags';
 
 import { createBookmarkFeedCache } from './bookmarkFeedCache';
 import { BookmarkSection, type BookmarkActions } from './BookmarkSection';
@@ -98,8 +97,6 @@ type EditorState =
 
 /** 认证身份变化时立即卸载全部列表、索引与编辑草稿。 */
 export function NavigationPage() {
-  useThemeEffect();
-  useAppearanceEffect();
   const auth = useAuthContext();
   return <NavigationSurface key={auth.authed ? 'admin' : 'public'} />;
 }
@@ -114,8 +111,6 @@ function NavigationSurface() {
     setCustomPaletteColor,
     density,
     setDensity,
-    bgOverlayOpacity,
-    bgBlur,
     frontSidebarOpen: sidebarOpen,
     setFrontSidebarOpen: setSidebarOpen,
   } = useAppearance();
@@ -216,7 +211,6 @@ function NavigationSurface() {
     error: settingsError,
     retry: retrySettings,
   } = useSettings(unauthorized);
-  useBackground(settings, bgOverlayOpacity, bgBlur);
   const loadCategories = useCallback((signal: AbortSignal) => api.getCategories(signal), []);
   const loadTags = useCallback((signal: AbortSignal) => api.getTags(signal), []);
   const categories = useApiData(loadCategories, {
@@ -348,26 +342,15 @@ function NavigationSurface() {
     });
   }
   function selectTagByName(tagName: string) {
-    const lower = tagName.toLocaleLowerCase();
-    const matched = tags.data?.find(
-      (item) => item.slug.toLocaleLowerCase() === lower || item.name.toLocaleLowerCase() === lower,
-    );
-    const nextTag = matched?.slug ?? tagName;
+    const nextTag = resolveTagFilterSlug(tagName, tags.data);
     const activeMatched =
       search.tag !== undefined &&
-      (search.tag.toLocaleLowerCase() === nextTag.toLocaleLowerCase() ||
-        search.tag.toLocaleLowerCase() === lower);
+      (isSameTag(search.tag, nextTag) || isSameTag(search.tag, tagName));
     selectTagFilter({ tag: activeMatched ? undefined : nextTag, untagged: undefined });
   }
   const activeTagLabel = useMemo(() => {
     if (!search.tag) return undefined;
-    const lower = search.tag.toLocaleLowerCase();
-    return (
-      tags.data?.find(
-        (item) =>
-          item.slug.toLocaleLowerCase() === lower || item.name.toLocaleLowerCase() === lower,
-      )?.name ?? search.tag
-    );
+    return findTagMatch(tags.data, search.tag)?.name ?? search.tag;
   }, [tags.data, search.tag]);
 
   const mutations = useBookmarkMutations({

@@ -3,6 +3,7 @@ import type { Bookmark, BookmarkInput, MetadataPreview, Visibility } from '@shar
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiError, api } from '@/api/client';
+import { dedupeTagNames } from '@shared/tags';
 
 export type BookmarkEditorProps = {
   open: boolean;
@@ -19,14 +20,11 @@ function parseTagsString(raw: string): string[] {
 }
 
 function appendTag(tags: string[], raw: string) {
-  const result = [...tags];
-  for (const value of raw.split(',')) {
-    const next = value.trim().replace(/^#/, '').trim();
-    if (next && !result.some((item) => item.toLocaleLowerCase() === next.toLocaleLowerCase())) {
-      result.push(next);
-    }
-  }
-  return result;
+  const incoming = raw
+    .split(',')
+    .map((value) => value.trim().replace(/^#/, '').trim())
+    .filter(Boolean);
+  return dedupeTagNames([...tags, ...incoming]);
 }
 
 function isValidHttpUrl(raw: string): boolean {

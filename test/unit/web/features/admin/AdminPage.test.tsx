@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Toaster } from '@/components/ui/toast';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { customPaletteColorAtom, paletteAtom, themeAtom } from '@/features/settings/store';
+import { AppearanceDomSync } from '@/hooks/useAppearance';
 
 import { click, mount } from '../../render';
 
@@ -70,6 +71,7 @@ async function setup(width = 1440) {
   store.set(themeAtom, 'light');
   app = await mount(
     <Provider store={store}>
+      <AppearanceDomSync showWallpaper={false} />
       <AdminPage />
       <Toaster />
     </Provider>,
@@ -224,6 +226,7 @@ it('浏览器禁止存储时仍能切换主题及收起导航', async () => {
   const resumedStore = createStore();
   app = await mount(
     <Provider store={resumedStore}>
+      <AppearanceDomSync showWallpaper={false} />
       <AdminPage />
     </Provider>,
   );
@@ -243,6 +246,7 @@ it('主题写入失败时，重新挂载仍保留内存偏好，不被旧存储�
   const store = createStore();
   app = await mount(
     <Provider store={store}>
+      <AppearanceDomSync showWallpaper={false} />
       <AdminPage />
     </Provider>,
   );

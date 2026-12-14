@@ -1,17 +1,10 @@
-import type { Category, Tag } from '@shared/api/types';
+import type { Tag } from '@shared/api/types';
 
-import { buildCategoryTree, type CategoryNode } from '../categories/tree';
-
-/** 只共享选项数据与匹配规则，前后台分别实现控件外观。 */
+/** 平级单选搜索选项数据与匹配规则（用于标签等扁平列表，与两层分类树解耦）。 */
 export type SelectOption = {
   value: string;
   label: string;
   keywords?: string;
-  path?: string;
-  depth?: number;
-  parentValue?: string;
-  private?: boolean;
-  disabled?: boolean;
   hint?: string;
 };
 
@@ -25,27 +18,6 @@ export type SearchSelectProps = {
   id?: string;
   className?: string;
 };
-
-export function categoryOptions(categories: Category[], includeCounts = false): SelectOption[] {
-  const options: SelectOption[] = [];
-  function visit(nodes: CategoryNode[], parents: string[], parentValue?: string) {
-    for (const node of nodes) {
-      const path = [...parents, node.name];
-      options.push({
-        value: node.slug,
-        label: node.name,
-        path: path.join(' / '),
-        depth: parents.length,
-        parentValue,
-        private: node.effectiveVisibility === 'private',
-        hint: includeCounts ? `直属 ${node.bookmarkCount}` : undefined,
-      });
-      visit(node.children, path, node.slug);
-    }
-  }
-  visit(buildCategoryTree(categories), []);
-  return options;
-}
 
 /** 按关联书签数降序排列标签，计数相同时按名称和 id 稳定排序。 */
 export function sortTagsByPopularity(tags: Tag[]): Tag[] {
@@ -67,14 +39,11 @@ export function tagOptions(tags: Tag[], includeCounts = false): SelectOption[] {
 }
 
 export function optionLabel(option: SelectOption): string {
-  return option.path ?? option.label;
+  return option.label;
 }
 
 export function matchOption(option: SelectOption, query: string): boolean {
-  const haystack = [optionLabel(option), option.keywords]
-    .filter(Boolean)
-    .join(' ')
-    .toLocaleLowerCase();
+  const haystack = [option.label, option.keywords].filter(Boolean).join(' ').toLocaleLowerCase();
   return query
     .trim()
     .toLocaleLowerCase()

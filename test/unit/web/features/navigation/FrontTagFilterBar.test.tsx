@@ -158,3 +158,46 @@ it('支持无标签芯片再次点击取消、toolbar roving tabindex 键盘导�
   await click(buttonWithText(app.container, '重试标签'));
   expect(onRetry).toHaveBeenCalledOnce();
 });
+
+it('含空格或标点标签在快捷条与展开托盘中均按跨端规范化恒等式识别激活并切换', async () => {
+  const onChange = vi.fn();
+  const tags: Tag[] = [
+    { id: 1, name: 'Node.js', slug: 'nodejs', bookmarkCount: 5 },
+    { id: 2, name: 'Web Dev', slug: 'web-dev', bookmarkCount: 4 },
+    ...makeTags(10).map((t) => ({ ...t, id: t.id + 10 })),
+  ];
+
+  app = await mount(
+    <FrontTagFilterBar
+      tags={tags}
+      loading={false}
+      error={null}
+      onRetry={vi.fn()}
+      selectedTag="Web   Dev"
+      onChange={onChange}
+    />,
+  );
+
+  const toolbar = app.container.querySelector('[role="toolbar"][aria-label="快捷标签筛选"]')!;
+  const webDevChips = [...toolbar.querySelectorAll<HTMLButtonElement>('button')].filter((btn) =>
+    btn.textContent?.includes('Web Dev'),
+  );
+  // 不应因为 selectedTag 写法差异而重复生成第二个胶囊
+  expect(webDevChips).toHaveLength(1);
+  expect(webDevChips[0]!.getAttribute('aria-pressed')).toBe('true');
+
+  // 再次点击取消筛选
+  await click(webDevChips[0]!);
+  expect(onChange).toHaveBeenLastCalledWith({ tag: undefined, untagged: undefined });
+
+  // 展开全部标签托盘后，对应标签同样高亮并可点击取消
+  const expandButton = app.container.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  await click(expandButton);
+  const tray = app.container.querySelector<HTMLElement>('[role="region"][aria-label="全部标签"]')!;
+  const trayWebDev = [...tray.querySelectorAll<HTMLButtonElement>('button.tag-chip')].find((btn) =>
+    btn.textContent?.includes('Web Dev'),
+  )!;
+  expect(trayWebDev.getAttribute('aria-pressed')).toBe('true');
+  await click(trayWebDev);
+  expect(onChange).toHaveBeenLastCalledWith({ tag: undefined, untagged: undefined });
+});
