@@ -270,7 +270,14 @@ describe('Phase 3 前端核心修复回归测试', () => {
     await act(() => {
       handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     });
-    expect(currentItems.map((item) => item.id)).toEqual([2, 3, 1]);
+    // 预览期间 DOM 实时呈现 [2, 3, 1]，但外部状态保持 [1, 2, 3] 不被半途污染
+    expect(
+      [...app.container.querySelectorAll<HTMLElement>('li[data-sortable-id]')].map((el) =>
+        Number(el.dataset.sortableId),
+      ),
+    ).toEqual([2, 3, 1]);
+    expect(currentItems.map((item) => item.id)).toEqual([1, 2, 3]);
+    expect(api.reorderBookmarks).not.toHaveBeenCalled();
 
     await act(async () => {
       handle.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
@@ -279,5 +286,32 @@ describe('Phase 3 前端核心修复回归测试', () => {
     expect(api.reorderBookmarks).toHaveBeenCalledWith([2, 3, 1]);
     // 必须完整回滚回 [1, 2, 3] 而不是 [2, 3, 1]
     expect(currentItems.map((item) => item.id)).toEqual([1, 2, 3]);
+    expect(
+      [...app.container.querySelectorAll<HTMLElement>('li[data-sortable-id]')].map((el) =>
+        Number(el.dataset.sortableId),
+      ),
+    ).toEqual([1, 2, 3]);
+
+    // 拾取步进后按 Escape 取消：零网络请求、零外部状态写入，DOM 恢复 [1, 2, 3]
+    vi.mocked(api.reorderBookmarks).mockClear();
+    await act(() => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    });
+    expect(
+      [...app.container.querySelectorAll<HTMLElement>('li[data-sortable-id]')].map((el) =>
+        Number(el.dataset.sortableId),
+      ),
+    ).toEqual([2, 1, 3]);
+    await act(() => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(api.reorderBookmarks).not.toHaveBeenCalled();
+    expect(currentItems.map((item) => item.id)).toEqual([1, 2, 3]);
+    expect(
+      [...app.container.querySelectorAll<HTMLElement>('li[data-sortable-id]')].map((el) =>
+        Number(el.dataset.sortableId),
+      ),
+    ).toEqual([1, 2, 3]);
   });
 });

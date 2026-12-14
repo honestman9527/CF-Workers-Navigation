@@ -320,6 +320,26 @@ it('选中分类直属筛选后可上移排序并持久化，失败时自动回�
     await click(app.container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
     expect(mocks.setOrder).toHaveBeenLastCalledWith([10, 20]);
     expect(pushToast).toHaveBeenLastCalledWith('保存失败', 'error');
+
+    // 跨作用域切换竞态：发起排序后在请求返回前切换到其他视图，迟到失败被安全忽略
+    let rejectStale!: (error: Error) => void;
+    vi.mocked(api.reorderBookmarks).mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectStale = reject;
+        }),
+    );
+    mocks.setOrder.mockClear();
+    vi.mocked(pushToast).mockClear();
+    await click(app.container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
+    expect(mocks.setOrder).toHaveBeenCalledWith([20, 10]);
+    await click(buttonWithText(app.container, '已归档'));
+    await act(async () => {
+      rejectStale(new Error('过期请求失败'));
+      await Promise.resolve();
+    });
+    expect(mocks.setOrder).toHaveBeenCalledTimes(1);
+    expect(pushToast).not.toHaveBeenCalled();
   } finally {
     await app.cleanup();
   }

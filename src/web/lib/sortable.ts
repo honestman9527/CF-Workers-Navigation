@@ -1,17 +1,17 @@
 import type { FocusEvent, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 export type SortableLayout = 'vertical' | 'grid';
-export type ReorderMeta = { commit: boolean };
 
 export type UseSortableListOptions<T extends { id: number }> = {
   items: T[];
   enabled: boolean;
   layout: SortableLayout;
   getLabel: (item: T) => string;
-  onChangeOrder: (nextIds: number[], meta: ReorderMeta) => void;
+  /** 原子确认提交回调：仅在指针释放、键盘放置/失焦确认、移动按钮点击或一键重排时触发。 */
+  onCommitOrder: (nextIds: number[]) => void;
 };
 
 type RectLike = {
@@ -123,10 +123,39 @@ function supportsScopedViewTransition(): boolean {
   );
 }
 
+function sameIdSet(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false;
+  const setA = new Set(a);
+  if (setA.size !== b.length) return false;
+  return b.every((id) => setA.has(id));
+}
+
+function orderItemsByIds<T extends { id: number }>(
+  items: readonly T[],
+  ids: readonly number[],
+): T[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const seen = new Set<number>();
+  const ordered: T[] = [];
+  for (const id of ids) {
+    const item = byId.get(id);
+    if (item && !seen.has(id)) {
+      seen.add(id);
+      ordered.push(item);
+    }
+  }
+  for (const item of items) {
+    if (!seen.has(item.id)) ordered.push(item);
+  }
+  return ordered;
+}
+
 /**
  * 桌面与键盘通用的单容器拖拽排序 Hook：
  * - 指针拖拽仅在专用手柄触发，原地抬起真实 DOM 节点并显示纯伪元素放置指示器；
- * - 键盘支持 Space/Enter 拾取-方向键移动-Space/Enter 放置-Escape 取消；
+ * - 键盘支持 Space/Enter 拾取-方向键步进预览-Space/Enter 放置-Escape 取消，
+ *   未提交预览顺序完全内聚在模块内部派生（orderedItems），取消时不污染外部状态；
+ * - 对外仅暴露单一原子确认提交回调 onCommitOrder；
  * - 支持一键重排的元素级作用域 View Transition 与 WAAPI FLIP 过渡。
  */
 export function useSortableList<T extends { id: number }>({
@@ -134,11 +163,17 @@ export function useSortableList<T extends { id: number }>({
   enabled,
   layout,
   getLabel,
-  onChangeOrder,
+  onCommitOrder,
 }: UseSortableListOptions<T>) {
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [grabbedId, setGrabbedId] = useState<number | null>(null);
+  const [previewIds, setPreviewIds] = useState<number[] | null>(null);
   const [announcement, setAnnouncement] = useState('');
+
+  const orderedItems = useMemo(
+    () => (previewIds ? orderItemsByIds(items, previewIds) : items),
+    [items, previewIds],
+  );
 
   const listElRef = useRef<HTMLElement | null>(null);
   const markerElRef = useRef<HTMLElement | null>(null);
@@ -146,11 +181,12 @@ export function useSortableList<T extends { id: number }>({
   const handleRefs = useRef(new Map<number, HTMLButtonElement>());
   const moveButtonRefs = useRef(new Map<string, HTMLButtonElement>());
 
-  const itemsRef = useRef(items);
+  const itemsRef = useRef(orderedItems);
+  const previewIdsRef = useRef<number[] | null>(null);
   const enabledRef = useRef(enabled);
   const layoutRef = useRef(layout);
   const getLabelRef = useRef(getLabel);
-  const onChangeOrderRef = useRef(onChangeOrder);
+  const onCommitOrderRef = useRef(onCommitOrder);
 
   const dragRef = useRef<DragSession | null>(null);
   const grabRef = useRef<GrabSession | null>(null);
@@ -161,8 +197,8 @@ export function useSortableList<T extends { id: number }>({
   const settleTokensRef = useRef(new Map<number, number>());
 
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
+    itemsRef.current = orderedItems;
+  }, [orderedItems]);
 
   useEffect(() => {
     enabledRef.current = enabled;
@@ -177,8 +213,20 @@ export function useSortableList<T extends { id: number }>({
   }, [getLabel]);
 
   useEffect(() => {
-    onChangeOrderRef.current = onChangeOrder;
-  }, [onChangeOrder]);
+    onCommitOrderRef.current = onCommitOrder;
+  }, [onCommitOrder]);
+
+  useEffect(() => {
+    const session = grabRef.current;
+    if (!session) return;
+    const externalIds = items.map((item) => item.id);
+    if (!sameIdSet(session.initialIds, externalIds)) {
+      grabRef.current = null;
+      previewIdsRef.current = null;
+      setGrabbedId(null);
+      setPreviewIds(null);
+    }
+  }, [items]);
 
   const setListRef = useCallback((node: HTMLElement | null) => {
     listElRef.current = node;
@@ -522,7 +570,7 @@ export function useSortableList<T extends { id: number }>({
       }
 
       flushSync(() => {
-        onChangeOrderRef.current(dropResult.nextIds, { commit: true });
+        onCommitOrderRef.current(dropResult.nextIds);
       });
 
       const movedEl = itemRefs.current.get(session.itemId);
@@ -553,7 +601,9 @@ export function useSortableList<T extends { id: number }>({
     if (dragRef.current) finishDrag('cancel');
     if (grabRef.current) {
       grabRef.current = null;
+      previewIdsRef.current = null;
       setGrabbedId(null);
+      setPreviewIds(null);
     }
   }, [enabled, finishDrag]);
 
@@ -561,7 +611,11 @@ export function useSortableList<T extends { id: number }>({
     (
       id: number,
       delta: -1 | 1,
-      options?: { commit?: boolean; focusMode?: 'handle' | 'move-button'; delayAnnounce?: boolean },
+      options?: {
+        preview?: boolean;
+        focusMode?: 'handle' | 'move-button';
+        delayAnnounce?: boolean;
+      },
     ) => {
       if (!enabledRef.current) return false;
       const orderedIds = itemsRef.current.map((item) => item.id);
@@ -574,9 +628,22 @@ export function useSortableList<T extends { id: number }>({
 
       const beforeRects = captureBeforeRects();
       internalFocusRef.current = true;
-      flushSync(() => {
-        onChangeOrderRef.current(nextIds, { commit: options?.commit ?? true });
-      });
+      if (options?.preview) {
+        previewIdsRef.current = nextIds;
+        flushSync(() => {
+          setPreviewIds(nextIds);
+        });
+      } else {
+        if (grabRef.current) {
+          grabRef.current = null;
+          previewIdsRef.current = null;
+          setGrabbedId(null);
+          setPreviewIds(null);
+        }
+        flushSync(() => {
+          onCommitOrderRef.current(nextIds);
+        });
+      }
 
       const itemEl = itemRefs.current.get(id);
       itemEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
@@ -612,6 +679,12 @@ export function useSortableList<T extends { id: number }>({
   const animateReorder = useCallback(
     (nextIds: number[], statusText: string) => {
       if (!enabledRef.current) return;
+      if (grabRef.current) {
+        grabRef.current = null;
+        previewIdsRef.current = null;
+        setGrabbedId(null);
+        setPreviewIds(null);
+      }
       const listEl = listElRef.current as ElementWithScopedVt | null;
       const reduced = prefersReducedMotion();
       const startVt = listEl?.startViewTransition;
@@ -626,7 +699,7 @@ export function useSortableList<T extends { id: number }>({
         listEl.dataset.vtSorting = 'true';
         const transition = startVt.call(listEl, () => {
           flushSync(() => {
-            onChangeOrderRef.current(nextIds, { commit: true });
+            onCommitOrderRef.current(nextIds);
           });
         });
         transition.ready.catch(() => {});
@@ -636,11 +709,11 @@ export function useSortableList<T extends { id: number }>({
       } else if (!reduced && listEl) {
         const beforeRects = captureBeforeRects();
         flushSync(() => {
-          onChangeOrderRef.current(nextIds, { commit: true });
+          onCommitOrderRef.current(nextIds);
         });
         animateFlip(beforeRects);
       } else {
-        onChangeOrderRef.current(nextIds, { commit: true });
+        onCommitOrderRef.current(nextIds);
       }
 
       announce(statusText, 0);
@@ -653,38 +726,51 @@ export function useSortableList<T extends { id: number }>({
       const session = grabRef.current;
       if (!session) return;
       grabRef.current = null;
-      setGrabbedId(null);
-
-      const currentIds = itemsRef.current.map((item) => item.id);
+      const draftIds = previewIdsRef.current;
+      const currentIds = draftIds ?? session.initialIds;
       const item = itemsRef.current.find((entry) => entry.id === session.itemId);
       const label = item ? getLabelRef.current(item) : '书签';
 
       if (reason === 'cancel') {
-        if (!sameIdOrder(currentIds, session.initialIds)) {
+        previewIdsRef.current = null;
+        if (draftIds && !sameIdOrder(draftIds, session.initialIds)) {
           const beforeRects = captureBeforeRects();
           internalFocusRef.current = true;
           flushSync(() => {
-            onChangeOrderRef.current(session.initialIds, { commit: false });
+            setGrabbedId(null);
+            setPreviewIds(null);
           });
           const itemEl = itemRefs.current.get(session.itemId);
           itemEl?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
           handleRefs.current.get(session.itemId)?.focus({ preventScroll: true });
           internalFocusRef.current = false;
           animateFlip(beforeRects, session.itemId);
+        } else {
+          setGrabbedId(null);
+          setPreviewIds(null);
         }
         announce(`已取消调整「${label}」的顺序`, ANNOUNCE_DEBOUNCE_MS);
         return;
       }
 
-      if (!sameIdOrder(currentIds, session.initialIds)) {
-        onChangeOrderRef.current(currentIds, { commit: true });
+      previewIdsRef.current = null;
+      if (draftIds && !sameIdOrder(currentIds, session.initialIds)) {
+        flushSync(() => {
+          setGrabbedId(null);
+          setPreviewIds(null);
+          onCommitOrderRef.current(currentIds);
+        });
         const position = currentIds.indexOf(session.itemId) + 1;
         announce(
           `已放置「${label}」在第 ${position} / ${currentIds.length} 位`,
           ANNOUNCE_DEBOUNCE_MS,
         );
-      } else if (reason === 'drop') {
-        announce(`「${label}」位置未改变`, 0);
+      } else {
+        setGrabbedId(null);
+        setPreviewIds(null);
+        if (reason === 'drop') {
+          announce(`「${label}」位置未改变`, 0);
+        }
       }
     },
     [animateFlip, announce, captureBeforeRects],
@@ -700,7 +786,9 @@ export function useSortableList<T extends { id: number }>({
 
       if (grabRef.current) {
         grabRef.current = null;
+        previewIdsRef.current = null;
         setGrabbedId(null);
+        setPreviewIds(null);
       }
 
       const listRect = listEl.getBoundingClientRect();
@@ -895,7 +983,7 @@ export function useSortableList<T extends { id: number }>({
         }
         if (delta !== 0) {
           event.preventDefault();
-          moveBy(item.id, delta, { commit: false, focusMode: 'handle' });
+          moveBy(item.id, delta, { preview: true, focusMode: 'handle' });
         }
       },
       onBlur: () => {
@@ -918,6 +1006,7 @@ export function useSortableList<T extends { id: number }>({
   );
 
   return {
+    orderedItems,
     setListRef,
     setMarkerRef,
     draggingId,
@@ -928,7 +1017,7 @@ export function useSortableList<T extends { id: number }>({
     getHandleProps,
     registerMoveButton,
     moveBy: (id: number, delta: -1 | 1) =>
-      moveBy(id, delta, { commit: true, focusMode: 'move-button' }),
+      moveBy(id, delta, { preview: false, focusMode: 'move-button' }),
     animateReorder,
   };
 }

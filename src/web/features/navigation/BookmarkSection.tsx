@@ -20,14 +20,14 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
-import { api, ApiError } from '@/api/client';
 import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { TooltipHint, TooltipProvider } from '@/components/ui/tooltip';
+import { useBookmarkReorder } from '@/features/bookmarks/useBookmarkReorder';
 import { categoryIcon } from '@/features/categories/icons';
 import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
-import { sameIdOrder, useSortableList } from '@/lib/sortable';
+import { useSortableList } from '@/lib/sortable';
 import { cn } from '@/lib/utils';
 import { domainOf } from '@shared/search';
 import { findTagMatch, isSameTag } from '@shared/tags';
@@ -191,79 +191,28 @@ export function FeedContent({
     : compact
       ? 'grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2.5 pointer-coarse:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]'
       : 'grid grid-cols-1 gap-3.5 @lg:grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-4';
-  const [savingOrder, setSavingOrder] = useState(false);
-  const aliveRef = useRef(true);
-  const feedRef = useRef(feed);
-  const actionsRef = useRef(actions);
-  const baselineOrderRef = useRef<number[] | null>(null);
-
-  useEffect(() => {
-    feedRef.current = feed;
-  }, [feed]);
-
-  useEffect(() => {
-    baselineOrderRef.current = null;
-  }, [feed.key]);
-
-  useEffect(() => {
-    actionsRef.current = actions;
-  }, [actions]);
-
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-    };
-  }, []);
-
-  const handleOrderChange = useCallback((nextIds: number[], { commit }: { commit: boolean }) => {
-    const currentFeed = feedRef.current;
-    const currentIds = currentFeed.items.map((item) => item.id);
-    if (!baselineOrderRef.current) {
-      baselineOrderRef.current = currentIds;
-    }
-    currentFeed.setOrder(nextIds);
-    if (!commit) {
-      if (sameIdOrder(nextIds, baselineOrderRef.current)) {
-        baselineOrderRef.current = null;
-      }
-      return;
-    }
-
-    const rollbackIds = baselineOrderRef.current;
-    baselineOrderRef.current = null;
-    const requestKey = currentFeed.key;
-    setSavingOrder(true);
-    void api
-      .reorderBookmarks(nextIds)
-      .then(() => {
-        if (!aliveRef.current || feedRef.current.key !== requestKey) return;
-        actionsRef.current.onNotice?.('排序已保存');
-      })
-      .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 401) {
-          actionsRef.current.onUnauthorized?.();
-          return;
-        }
-        if (!aliveRef.current || feedRef.current.key !== requestKey) return;
-        feedRef.current.setOrder(rollbackIds);
-        actionsRef.current.onNotice?.(error instanceof Error ? error.message : '排序保存失败');
-      })
-      .finally(() => {
-        if (aliveRef.current) setSavingOrder(false);
-      });
-  }, []);
+  const reorder = useBookmarkReorder({
+    items: feed.items,
+    scopeKey: feed.key,
+    applyOrder: feed.setOrder,
+    onSuccess: () => actions.onNotice?.('排序已保存'),
+    onError: (message) => actions.onNotice?.(message),
+    onUnauthorized: actions.onUnauthorized,
+    fallbackErrorMessage: '排序保存失败',
+  });
 
   const sortable = useSortableList({
     items: feed.items,
-    enabled: sortingActive && !savingOrder && !feed.loadingMore,
+    enabled: sortingActive && !reorder.saving && !feed.loadingMore,
     layout: 'grid',
     getLabel: (item) => item.title,
-    onChangeOrder: handleOrderChange,
+    onCommitOrder: (nextIds) => {
+      void reorder.reorder(nextIds);
+    },
   });
 
   function applyPreset(preset: 'name' | 'createdAsc' | 'createdDesc') {
-    if (!sortingActive || savingOrder || feed.loadingMore) return;
+    if (!sortingActive || reorder.saving || feed.loadingMore) return;
     const sorted =
       preset === 'name'
         ? feed.items.toSorted((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN') || a.id - b.id)
@@ -305,7 +254,7 @@ export function FeedContent({
                 <span className="mr-1 text-muted-foreground">一键排序：</span>
                 <FrontButton
                   tone="subtle"
-                  disabled={savingOrder || feed.loadingMore}
+                  disabled={reorder.saving || feed.loadingMore}
                   onClick={() => applyPreset('name')}
                   className="min-h-8 rounded-lg px-2.5 text-xs pointer-coarse:min-h-11"
                 >
@@ -313,7 +262,7 @@ export function FeedContent({
                 </FrontButton>
                 <FrontButton
                   tone="subtle"
-                  disabled={savingOrder || feed.loadingMore}
+                  disabled={reorder.saving || feed.loadingMore}
                   onClick={() => applyPreset('createdAsc')}
                   className="min-h-8 rounded-lg px-2.5 text-xs pointer-coarse:min-h-11"
                 >
@@ -321,7 +270,7 @@ export function FeedContent({
                 </FrontButton>
                 <FrontButton
                   tone="subtle"
-                  disabled={savingOrder || feed.loadingMore}
+                  disabled={reorder.saving || feed.loadingMore}
                   onClick={() => applyPreset('createdDesc')}
                   className="min-h-8 rounded-lg px-2.5 text-xs pointer-coarse:min-h-11"
                 >
@@ -331,7 +280,7 @@ export function FeedContent({
             )}
           </div>
           <span className="text-muted-foreground">
-            {savingOrder ? '保存排序中…' : '拖拽手柄或按空格使用方向键排序'}
+            {reorder.saving ? '保存排序中…' : '拖拽手柄或按空格使用方向键排序'}
           </span>
         </div>
       ) : null}
@@ -356,7 +305,7 @@ export function FeedContent({
             onFocus={canReorder ? sortable.onListFocus : undefined}
             className={cn(gridClass, canReorder && 'bookmark-sort-list relative')}
           >
-            {feed.items.map((bookmark, index) => {
+            {sortable.orderedItems.map((bookmark, index) => {
               const tags = bookmark.tags ?? [];
               const visibleTags = tags.slice(0, 3);
               const extraTags = tags.slice(3);
@@ -685,7 +634,7 @@ export function FeedContent({
                         className="min-h-11 min-w-11 rounded-lg px-0 sm:hover-capable:min-h-8 sm:hover-capable:w-8 sm:hover-capable:min-w-8"
                         aria-label={`前移：${bookmark.title}`}
                         title="前移一位"
-                        disabled={index === 0 || savingOrder || feed.loadingMore}
+                        disabled={index === 0 || reorder.saving || feed.loadingMore}
                         onClick={() => sortable.moveBy(bookmark.id, -1)}
                       >
                         <ChevronLeft aria-hidden="true" className="size-3.5" />
@@ -696,7 +645,9 @@ export function FeedContent({
                         aria-label={`后移：${bookmark.title}`}
                         title="后移一位"
                         disabled={
-                          index === feed.items.length - 1 || savingOrder || feed.loadingMore
+                          index === sortable.orderedItems.length - 1 ||
+                          reorder.saving ||
+                          feed.loadingMore
                         }
                         onClick={() => sortable.moveBy(bookmark.id, 1)}
                       >

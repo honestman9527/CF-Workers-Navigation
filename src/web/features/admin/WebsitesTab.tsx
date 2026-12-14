@@ -15,18 +15,9 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, ApiError } from '@/api/client';
+import { api } from '@/api/client';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ImageWithFallback } from '@/components/ImageWithFallback';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -55,6 +46,7 @@ import { pushToast } from '@/components/ui/toast';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAuthContext } from '@/features/auth/useAuthContext';
 import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations';
+import { useBookmarkReorder } from '@/features/bookmarks/useBookmarkReorder';
 import { PAGE_SIZES, usePagedBookmarks } from '@/features/bookmarks/usePagedBookmarks';
 import { BookmarkCopyPicker } from '@/features/categories/BookmarkCopyPicker';
 import { CategoryFilter } from '@/features/categories/CategoryFilter';
@@ -62,7 +54,7 @@ import { retainSelectedOption, tagOptions } from '@/features/selection/options';
 import { VisibilityBadge } from '@/features/visibility/VisibilityField';
 import { useApiData } from '@/hooks/useApiData';
 import { bookmarkIconSrc, firstGlyph } from '@/lib/iconCache';
-import { sameIdOrder, useSortableList } from '@/lib/sortable';
+import { useSortableList } from '@/lib/sortable';
 import { cn } from '@/lib/utils';
 import { UNCATEGORIZED_SLUG } from '@shared/api/types';
 import { domainOf } from '@shared/search';
@@ -129,7 +121,6 @@ export function WebsitesTab() {
   const [editor, setEditor] = useState<Bookmark | 'new' | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmRequest | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const [savingOrder, setSavingOrder] = useState(false);
   const aliveRef = useRef(true);
   useEffect(() => {
     aliveRef.current = true;
@@ -211,66 +202,26 @@ export function WebsitesTab() {
     page.items.length > 1 &&
     !page.loading;
 
-  const pageRef = useRef(page);
   const scopeSignature = `${view}|${categorySlug ?? ''}|${effectiveCategoryOnly}|${page.page}|${pageSize}`;
-  const scopeRef = useRef(scopeSignature);
-  const baselineOrderRef = useRef<number[] | null>(null);
 
-  useLayoutEffect(() => {
-    pageRef.current = page;
-    scopeRef.current = scopeSignature;
-  }, [page, scopeSignature]);
-
-  useEffect(() => {
-    baselineOrderRef.current = null;
-  }, [scopeSignature]);
-
-  const handleOrderChange = useCallback(
-    (nextIds: number[], { commit }: { commit: boolean }) => {
-      const currentIds = pageRef.current.items.map((item) => item.id);
-      if (!baselineOrderRef.current) {
-        baselineOrderRef.current = currentIds;
-      }
-      pageRef.current.setOrder(nextIds);
-      if (!commit) {
-        if (sameIdOrder(nextIds, baselineOrderRef.current)) {
-          baselineOrderRef.current = null;
-        }
-        return;
-      }
-
-      const rollbackIds = baselineOrderRef.current;
-      baselineOrderRef.current = null;
-      const requestScope = scopeRef.current;
-      setSavingOrder(true);
-      void api
-        .reorderBookmarks(nextIds)
-        .then(() => {
-          if (!aliveRef.current || scopeRef.current !== requestScope) return;
-          pushToast('排序已更新', 'success');
-        })
-        .catch((error: unknown) => {
-          if (error instanceof ApiError && error.status === 401) {
-            handleUnauthorized();
-            return;
-          }
-          if (!aliveRef.current || scopeRef.current !== requestScope) return;
-          pageRef.current.setOrder(rollbackIds);
-          pushToast(error instanceof Error ? error.message : '排序更新失败', 'error');
-        })
-        .finally(() => {
-          if (aliveRef.current) setSavingOrder(false);
-        });
-    },
-    [handleUnauthorized],
-  );
+  const reorder = useBookmarkReorder({
+    items: page.items,
+    scopeKey: scopeSignature,
+    applyOrder: page.setOrder,
+    onSuccess: () => pushToast('排序已更新', 'success'),
+    onError: (message) => pushToast(message, 'error'),
+    onUnauthorized: handleUnauthorized,
+    fallbackErrorMessage: '排序更新失败',
+  });
 
   const sortable = useSortableList({
     items: page.items,
-    enabled: canReorder && !savingOrder,
+    enabled: canReorder && !reorder.saving,
     layout: 'vertical',
     getLabel: (item) => item.title,
-    onChangeOrder: handleOrderChange,
+    onCommitOrder: (nextIds) => {
+      void reorder.reorder(nextIds);
+    },
   });
 
   const mutations = useBookmarkMutations({
@@ -434,7 +385,9 @@ export function WebsitesTab() {
           {page.loading ? '加载中…' : page.error ? '加载失败' : `共 ${page.total} 条书签`}
         </span>
         {canReorder ? (
-          <span>{savingOrder ? '保存排序中…' : '当前按分类顺序排列，可拖拽手柄或上下移调整'}</span>
+          <span>
+            {reorder.saving ? '保存排序中…' : '当前按分类顺序排列，可拖拽手柄或上下移调整'}
+          </span>
         ) : view === 'active' &&
           selectedHasChildren &&
           !categoryOnly &&
@@ -517,7 +470,7 @@ export function WebsitesTab() {
               onFocus={canReorder ? sortable.onListFocus : undefined}
               className="block md:table-row-group"
             >
-              {page.items.map((bookmark, index) => {
+              {sortable.orderedItems.map((bookmark, index) => {
                 const active = !bookmark.deletedAt && !bookmark.archivedAt;
                 const rowBusy = mutations.pendingIds.has(bookmark.id);
                 const itemProps = canReorder ? sortable.getItemProps(bookmark.id) : undefined;
@@ -618,7 +571,7 @@ export function WebsitesTab() {
                               ref={sortable.registerMoveButton(bookmark.id, -1)}
                               variant="ghost"
                               size="icon-sm"
-                              disabled={index === 0 || savingOrder}
+                              disabled={index === 0 || reorder.saving}
                               onClick={() => sortable.moveBy(bookmark.id, -1)}
                               aria-label={`上移：${bookmark.title}`}
                               title="上移"
@@ -629,7 +582,9 @@ export function WebsitesTab() {
                               ref={sortable.registerMoveButton(bookmark.id, 1)}
                               variant="ghost"
                               size="icon-sm"
-                              disabled={index === page.items.length - 1 || savingOrder}
+                              disabled={
+                                index === sortable.orderedItems.length - 1 || reorder.saving
+                              }
                               onClick={() => sortable.moveBy(bookmark.id, 1)}
                               aria-label={`下移：${bookmark.title}`}
                               title="下移"
