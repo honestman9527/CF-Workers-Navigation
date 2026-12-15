@@ -1,14 +1,25 @@
 # 文档索引
 
-## 使用与开发
+根据任务选择文档。Agent 可先读本页，再按需打开对应章节和源码。
 
-- [使用与本地开发](usage.md)：页面交互、错误恢复、旧路由兼容、本地命令。
-- [部署](deployment.md)：部署目标、密钥、发布验证、远程迁移、备份恢复与 GitHub Actions。
-- [视觉设计规范](../DESIGN.md)：视觉基线、主题、对比度、焦点可见性与动效呈现。
+| 任务                   | 首读文档                          | 相关代码入口                                              |
+| ---------------------- | --------------------------------- | --------------------------------------------------------- |
+| 了解功能与技术栈       | [README](../README.md)            | `src/web/features/`、`src/worker/`                        |
+| 使用应用或本地开发     | [使用与本地开发](usage.md)        | `src/web/`、`src/worker/index.ts`                         |
+| 修改前端视觉与交互     | [视觉设计规范](../DESIGN.md)      | `src/web/styles.css`、`src/web/components/`               |
+| 修改服务边界或数据流   | [架构与服务边界](architecture.md) | `src/shared/`、`src/worker/services/`                     |
+| 修改 HTTP 契约或权限   | [API 与权限](api.md)              | `src/worker/routes/`、`src/shared/api/`                   |
+| 修改表结构或迁移       | [数据库与迁移](database.md)       | `src/worker/schema.ts`、`migrations/`                     |
+| 修改备份格式或导入行为 | [导入与导出](import-export.md)    | `src/worker/transfer/`、`src/worker/services/transfer.ts` |
+| 运行测试或选择验证范围 | [测试指南](testing.md)            | `test/unit/`、`test/worker/`                              |
+| 发布或恢复服务         | [部署](deployment.md)             | `.github/workflows/`、`.github/scripts/`                  |
 
-## 实现与契约
+## 文档分工
 
-- [架构与服务边界](architecture.md)：运行时、代码与身份边界、权限继承、分页和缓存取舍。
-- [数据库与迁移](database.md)：D1 表结构、索引、触发器、查询预算与迁移兼容规则。
-- [API 与权限](api.md)：HTTP 路由、跨端契约、认证协议、访问范围、参数与错误码。
-- [导入与导出](import-export.md)：备份格式、兼容范围、匹配策略、限制、部分写入与取消语义。
+- `README.md` 介绍项目并提供入口。
+- `usage.md` 面向应用使用者和本地开发者。
+- `architecture.md` 说明模块边界、数据流和关键设计决策。
+- `api.md`、`database.md`、`import-export.md` 分别维护接口、数据库和备份契约。
+- `deployment.md` 维护发布、备份与恢复操作。
+- `DESIGN.md` 维护视觉、交互和无障碍规范。
+- `testing.md` 说明测试层次、常用命令和人工验证场景。
