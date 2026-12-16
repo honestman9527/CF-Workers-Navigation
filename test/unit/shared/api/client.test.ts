@@ -3,6 +3,23 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '@shared/api/client';
 
 describe('nav shared api client', () => {
+  it('logs in using only the password', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'https://nav.example.com', fetch });
+
+    await client.login('password');
+
+    expect(fetch).toHaveBeenCalledOnce();
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('https://nav.example.com/api/v1/auth/login');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({ password: 'password' });
+  });
+
   it('builds a request through the injected fetch adapter', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
       new Response(JSON.stringify({ items: [], nextCursor: null }), {

@@ -497,7 +497,7 @@ export function SettingsTab() {
                       <h2>已登录设备</h2>
                     </CardTitle>
                     <CardDescription>
-                      列出尚未到期的登录会话。退出设备后最多 30 秒生效。
+                      显示登录的浏览器、系统及有效期，不代表设备实时在线。退出设备后最多 30 秒生效。
                     </CardDescription>
                     <Button
                       variant="outline"
@@ -531,10 +531,8 @@ export function SettingsTab() {
                             {session.current ? '· 当前设备' : ''}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            登录于 {new Date(session.createdAt * 1000).toLocaleString()} ·{' '}
-                            {session.persistent
-                              ? `到期于 ${new Date(session.expiresAt * 1000).toLocaleString()}`
-                              : '关闭浏览器后失效'}
+                            登录于 {new Date(session.createdAt * 1000).toLocaleString()} · 到期于{' '}
+                            {new Date(session.expiresAt * 1000).toLocaleString()}
                           </p>
                         </div>
                         <Button

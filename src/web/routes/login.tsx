@@ -16,5 +16,5 @@ export const loginRoute = createRoute({
 
 function LoginRoute() {
   const auth = useRouter().options.context.auth;
-  return <LoginPage onSubmit={(password, rememberDays) => auth.login(password, rememberDays)} />;
+  return <LoginPage onSubmit={(password) => auth.login(password)} />;
 }

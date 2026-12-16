@@ -128,7 +128,7 @@ describe('auth api', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.104' },
-        body: JSON.stringify({ password: 'dev-password', rememberDays: 7 }),
+        body: JSON.stringify({ password: 'dev-password' }),
       },
       bindings,
     );
@@ -146,14 +146,19 @@ describe('auth api', () => {
       200,
     );
     expect(prepare).toHaveBeenCalledTimes(1);
-    clock.mockReturnValue(now + 8 * 86400_000);
+    const expiresAt = Math.floor(now / 1000) * 1000 + 7 * 86400_000;
+    clock.mockReturnValue(expiresAt - 1000);
+    expect((await app.request('/auth/me', { headers: { Cookie: cookie } }, bindings)).status).toBe(
+      200,
+    );
+    clock.mockReturnValue(expiresAt);
     expect((await app.request('/auth/me', { headers: { Cookie: cookie } }, bindings)).status).toBe(
       401,
     );
   });
 
-  it.each([undefined, 7, 30] as const)(
-    'issues revocable JWT sessions with rememberDays=%s',
+  it.each([undefined, 7, 30, 365] as const)(
+    'always issues seven-day persistent sessions even with legacy rememberDays=%s',
     async (rememberDays) => {
       const login = await apiFetch('/auth/login', {
         method: 'POST',
@@ -168,21 +173,17 @@ describe('auth api', () => {
       const setCookie = login.headers.get('Set-Cookie')!;
       const cookie = setCookie.split(';')[0];
       expect(cookie.split('=')[1].split('.')).toHaveLength(3);
-      if (rememberDays) expect(setCookie).toContain(`Max-Age=${rememberDays * 86400}`);
-      else expect(setCookie).not.toContain('Max-Age');
+      expect(setCookie).toContain('Max-Age=604800');
       const response = await apiFetch('/auth/sessions', { headers: { Cookie: cookie } });
       expect(response.status).toBe(200);
       const sessions =
-        await response.json<
-          Array<{ id: string; createdAt: number; expiresAt: number; persistent: boolean }>
-        >();
+        await response.json<Array<{ id: string; createdAt: number; expiresAt: number }>>();
       expect(sessions).toHaveLength(1);
       expect(sessions[0]).toMatchObject({
         userAgent: 'Test Browser',
         current: true,
-        persistent: Boolean(rememberDays),
       });
-      expect(sessions[0].expiresAt - sessions[0].createdAt).toBe((rememberDays ?? 7) * 86400);
+      expect(sessions[0].expiresAt - sessions[0].createdAt).toBe(7 * 86400);
       expect(sessions[0]).not.toHaveProperty('tokenHash');
       const revoked = await apiFetch(`/auth/sessions/${sessions[0].id}`, {
         method: 'DELETE',
@@ -202,7 +203,7 @@ describe('auth api', () => {
           'User-Agent': userAgent,
           'CF-Connecting-IP': userAgent === 'First' ? '192.0.2.101' : '192.0.2.102',
         },
-        body: JSON.stringify({ password: 'dev-password', rememberDays: 7 }),
+        body: JSON.stringify({ password: 'dev-password' }),
       });
       expect(response.status).toBe(200);
       return response.headers.get('Set-Cookie')!.split(';')[0];
@@ -224,19 +225,17 @@ describe('auth api', () => {
     ).toBe(204);
     expect((await apiFetch('/auth/me', { headers: { Cookie: first } })).status).toBe(401);
     expect((await apiFetch('/auth/me', { headers: { Cookie: second } })).status).toBe(200);
+    const remaining = await apiFetch('/auth/sessions', { headers: { Cookie: second } });
+    expect(await remaining.json()).toEqual([
+      expect.objectContaining({ userAgent: 'Second', current: true }),
+    ]);
     expect((await apiFetch('/auth/sessions')).status).toBe(401);
     const logout = await apiFetch('/auth/logout', { method: 'POST', headers: { Cookie: second } });
     expect(logout.status).toBe(200);
     expect((await apiFetch('/auth/me', { headers: { Cookie: second } })).status).toBe(401);
   });
 
-  it('rejects unsupported persistence durations and altered JWTs', async () => {
-    const invalid = await apiFetch('/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: 'dev-password', rememberDays: 365 }),
-    });
-    expect(invalid.status).toBe(400);
+  it('rejects altered JWTs', async () => {
     const login = await apiFetch('/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.103' },

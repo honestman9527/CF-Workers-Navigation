@@ -12,7 +12,7 @@ import { authSessions } from './schema';
 
 export const HOST_SESSION_COOKIE = '__Host-nav_session';
 export const LEGACY_SESSION_COOKIE = 'nav_session';
-const SESSION_MAX_TTL_SECONDS = 60 * 60 * 24 * 30;
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const AUTH_SESSION_CACHE_TTL_MS = 30_000;
 const SESSION_CACHE_CAPACITY = 2048;
 const AUTH_LOCKOUT_TTL_SECONDS = 60;
@@ -142,16 +142,11 @@ function cacheSession(id: string, expiresAt: number) {
   sessionCache.set(id, { until: Date.now() + AUTH_SESSION_CACHE_TTL_MS, expiresAt });
 }
 
-export async function createSession(
-  env: AppEnv['Bindings'],
-  options: { rememberDays?: 7 | 30; userAgent?: string },
-) {
+export async function createSession(env: AppEnv['Bindings'], options: { userAgent?: string }) {
   const secret = sessionSecret(env);
   if (!secret) throw new Error('Missing session secret configuration');
   const now = Math.floor(Date.now() / 1000);
-  const persistent = options.rememberDays !== undefined;
-  const ttlSeconds = (options.rememberDays ?? 7) * 24 * 60 * 60;
-  const expiresAt = now + Math.min(ttlSeconds, SESSION_MAX_TTL_SECONDS);
+  const expiresAt = now + SESSION_TTL_SECONDS;
   const id = crypto.randomUUID();
   const token = await sign({ sub: id, jti: id, exp: expiresAt, iat: now }, secret, 'HS256');
   const db = getDb(env);
@@ -163,11 +158,11 @@ export async function createSession(
       userAgent: options.userAgent?.slice(0, 512) ?? null,
       createdAt: now,
       expiresAt,
-      persistent,
+      persistent: true,
     }),
   ]);
   cacheSession(id, expiresAt);
-  return { token, id, persistent, ttlSeconds };
+  return { token, id };
 }
 
 async function verifySessionToken(env: AppEnv['Bindings'], token: string): Promise<string | null> {
@@ -204,15 +199,15 @@ async function verifySessionToken(env: AppEnv['Bindings'], token: string): Promi
   return id;
 }
 
-export function sessionCookie(
-  token: string,
-  secure: boolean,
-  persistent: boolean,
-  ttlSeconds: number,
-) {
+export function sessionCookie(token: string, secure: boolean) {
   const cookieName = secure ? HOST_SESSION_COOKIE : LEGACY_SESSION_COOKIE;
-  const parts = [`${cookieName}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
-  if (persistent) parts.push(`Max-Age=${ttlSeconds}`);
+  const parts = [
+    `${cookieName}=${token}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${SESSION_TTL_SECONDS}`,
+  ];
   if (secure) {
     parts.push('Secure');
   }
@@ -234,7 +229,6 @@ export async function listSessions(env: AppEnv['Bindings'], currentId: string | 
       userAgent: authSessions.userAgent,
       createdAt: authSessions.createdAt,
       expiresAt: authSessions.expiresAt,
-      persistent: authSessions.persistent,
     })
     .from(authSessions)
     .where(gt(authSessions.expiresAt, now))

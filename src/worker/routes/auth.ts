@@ -19,7 +19,6 @@ import { parseJson } from '../http';
 
 const loginSchema = z.object({
   password: z.string().min(1).max(256),
-  rememberDays: z.union([z.literal(7), z.literal(30)]).optional(),
 });
 
 const authRoutes = new Hono<AppEnv>();
@@ -43,18 +42,9 @@ authRoutes.post('/login', async (c) => {
   }
 
   const session = await createSession(c.env, {
-    rememberDays: input.rememberDays,
     userAgent: c.req.header('User-Agent'),
   });
-  c.header(
-    'Set-Cookie',
-    sessionCookie(
-      session.token,
-      isSecureRequest(c.req.url),
-      session.persistent,
-      session.ttlSeconds,
-    ),
-  );
+  c.header('Set-Cookie', sessionCookie(session.token, isSecureRequest(c.req.url)));
   return c.json({ ok: true });
 });
 

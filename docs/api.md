@@ -6,7 +6,8 @@
 - **管理员认证**：除公开读取、公开图标代理与登录/登出外均需认证。
   - 浏览器：`HttpOnly; Path=/; SameSite=Lax` Cookie（HTTPS 下为 `__Host-nav_session; Secure`，本地 HTTP 为 `nav_session`），状态变更校验 `Origin` / `Sec-Fetch-Site` 同源 CSRF。
   - 自动化客户端：`Authorization: Bearer <ADMIN_PASSWORD>`。
-  - 浏览器登录默认创建会话 Cookie，勾选记住设备后可选 7 或 30 天。`hono/jwt` 签名会话写入 D1，后台可查看设备并逐台撤销。Worker isolate 内最多缓存 30 秒校验结果，撤销可能延迟至缓存到期生效。浏览器的恢复会话功能可能恢复会话 Cookie，因此服务端同时设定 7 天上限。
+  - 浏览器登录只需密码，统一创建有效期为 7 天的持久 Cookie（`Max-Age=604800`），关闭浏览器后仍保留登录。服务端 JWT 与 D1 会话从登录时起计时 7 天，到期重新登录，不随访问自动延长。`hono/jwt` 签名会话写入 D1，后台展示浏览器、系统、登录时间与到期时间，并支持逐台撤销。设备列表表示有效登录会话，不代表实时在线或地理位置。Worker isolate 内最多缓存 30 秒校验结果，撤销可能延迟至缓存到期生效。
+  - `POST /auth/login` 请求体仅需 `{ "password": "..." }`。旧客户端附带的 `rememberDays` 字段会被忽略，新会话始终为 7 天。
   - `SESSION_SECRET` 签名会话与图标 URL（未设时回退 `ADMIN_PASSWORD`，生产应分开配置）；未配置有效管理员密码时返回 500。
 - **限流**：登录与错误 Bearer 共享 `AUTH_RATE_LIMITER`（按站点、IP 与 Cloudflare 位置，每 60 秒最多 10 次失败，超限返回 `429 rate_limited` 与 `Retry-After`）。
 - **通用约束**：状态变更需 `Content-Type: application/json`（导入与空请求体除外）；除图标代理外响应头为 `Cache-Control: private, no-store`；仅接受无控制字符的 HTTP/HTTPS URL（≤2048 字符），标题 ≤200 字符，描述 ≤2000 字符。

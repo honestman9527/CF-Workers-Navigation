@@ -109,8 +109,8 @@ export function useAuth() {
   return {
     authed,
     loading,
-    async login(password: string, rememberDays?: 7 | 30) {
-      await api.login(password, rememberDays ? { rememberDays } : undefined);
+    async login(password: string) {
+      await api.login(password);
       transition(true);
     },
     async logout() {

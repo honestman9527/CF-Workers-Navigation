@@ -185,7 +185,7 @@ async function request<T>(options: ClientOptions, path: string, init?: RequestIn
 }
 
 export interface ApiClient {
-  login(password: string, options?: { rememberDays?: 7 | 30 }): Promise<void>;
+  login(password: string): Promise<void>;
   logout(): Promise<void>;
   me(signal?: AbortSignal): Promise<{ ok: true }>;
   getAuthSessions(signal?: AbortSignal): Promise<
@@ -194,7 +194,6 @@ export interface ApiClient {
       userAgent: string;
       createdAt: number;
       expiresAt: number;
-      persistent: boolean;
       current: boolean;
     }>
   >;
@@ -237,10 +236,10 @@ export function createApiClient(options: ClientOptions): ApiClient {
   clientIds.set(options, nextClientId);
   if (options.publicResponseCache) responseCaches.add(options.publicResponseCache);
   return {
-    login(password, loginOptions) {
+    login(password) {
       return request<void>(options, ENDPOINTS.authLogin, {
         method: 'POST',
-        body: JSON.stringify({ password, rememberDays: loginOptions?.rememberDays }),
+        body: JSON.stringify({ password }),
       });
     },
     logout() {
