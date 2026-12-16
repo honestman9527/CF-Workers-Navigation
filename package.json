@@ -16,7 +16,7 @@
     "deploy": "pnpm run build && wrangler deploy",
     "dev": "pnpm run build && concurrently --kill-others --names worker,web \"pnpm run dev:worker\" \"pnpm run dev:web\"",
     "dev:web": "pnpm run build --watch",
-    "dev:worker": "wrangler dev --port 8787 --inspector-port 9229 --persist-to ./.wrangler/state",
+    "dev:worker": "wrangler dev --port 8788 --inspector-port 9229 --persist-to ./.wrangler/state",
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
     "lint": "oxlint .",
