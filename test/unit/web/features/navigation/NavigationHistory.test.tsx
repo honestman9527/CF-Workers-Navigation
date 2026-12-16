@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Bookmark, Category } from '@shared/api/types';
 
 import {
@@ -9,6 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
+import { Provider, createStore } from 'jotai';
 import { act } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -20,22 +20,24 @@ import { buttonWithText, click, mount } from '../../render';
 
 vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => ({ authed: false }) }));
 vi.mock('@/features/layout/BrandIcon', () => ({ BrandIcon: () => null }));
-vi.mock('@/hooks/useSettings', () => ({
-  useSettings: () => ({ settings: null, loading: false, error: null, retry: vi.fn() }),
-}));
-vi.mock('@/api/client', () => ({
-  api: {
-    getCategories: vi.fn(),
-    getBookmarks: vi.fn(),
-    getTags: vi.fn(),
-    searchBookmarks: vi.fn(),
-  },
-  ApiError: class extends Error {},
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: {
+      getCategories: vi.fn(),
+      getBookmarks: vi.fn(),
+      getTags: vi.fn(),
+      getPublicSettings: vi.fn(),
+      searchBookmarks: vi.fn(),
+    },
+    ApiError,
+  };
+});
 
-let app: Awaited<ReturnType<typeof mount>>;
-afterEach(async () => {
-  await app?.cleanup();
+const originalScrollIntoView = Element.prototype.scrollIntoView;
+
+afterEach(() => {
+  Element.prototype.scrollIntoView = originalScrollIntoView;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -45,7 +47,6 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
   vi.spyOn(window, 'scrollTo').mockImplementation((options: number | ScrollToOptions) => {
     if (typeof options === 'object') {
       if (options.top === 720) {
-        // 恢复滚动前必须已渲染追加内容，否则真实浏览器会把位置夹到短页面底部。
         expect(document.querySelector('#section-category-react')?.textContent).toContain(
           'react-105',
         );
@@ -54,7 +55,13 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
     }
   });
   Element.prototype.scrollIntoView = vi.fn();
-  localStorage.clear();
+
+  vi.mocked(api.getPublicSettings).mockResolvedValue({
+    searchEngines: [],
+    defaultEngineId: 'google',
+    backgroundImageUrl: '',
+    backgroundImageEnabled: false,
+  });
   vi.mocked(api.getCategories).mockResolvedValue([
     { id: 1, slug: 'tools', name: '工具', parentId: null, sortOrder: 0 },
     { id: 2, slug: 'frontend', name: '前端', parentId: 1, sortOrder: 0 },
@@ -71,6 +78,7 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
       nextCursor: options?.category === 'react' && !options.cursor ? 'next' : null,
     };
   });
+
   const root = createRootRoute({ component: Outlet });
   const index = createRoute({
     getParentRoute: () => root,
@@ -83,48 +91,52 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
     history: createMemoryHistory({ initialEntries: ['/?category=react'] }),
     scrollRestoration: ({ location }) => location.pathname !== '/',
   });
-  app = await mount(<RouterProvider router={router} />);
+
+  const { container } = await mount(
+    <Provider store={createStore()}>
+      <RouterProvider router={router} />
+    </Provider>,
+  );
   await act(() => router.load());
 
   expect(
-    app.container
+    container
       .querySelector('#section-category-tools')
       ?.querySelector('[aria-current="location"] h3')?.textContent,
   ).toBe('React');
-  expect(app.container.textContent).not.toContain('展开更多');
-  expect(app.container.querySelector('#section-category-tools')?.textContent).toContain(
-    'react-105',
-  );
+  expect(container.querySelector('#section-category-tools')?.textContent).toContain('react-105');
+
   Object.defineProperty(window, 'scrollY', { configurable: true, value: 720 });
   window.dispatchEvent(new Event('scroll'));
   await click(
-    buttonWithText(app.container.querySelector('[aria-label="分类导航"]') as HTMLElement, '阅读'),
+    buttonWithText(container.querySelector('[aria-label="分类导航"]') as HTMLElement, '阅读'),
   );
   expect(router.state.location.search).toMatchObject({ category: 'reading' });
-  expect(app.container.querySelector('#section-category-blogs h3')?.textContent).toBe('博客');
+  expect(container.querySelector('#section-category-blogs h3')?.textContent).toBe('博客');
+
   Object.defineProperty(window, 'scrollY', { configurable: true, value: 1200 });
   window.dispatchEvent(new Event('scroll'));
   const requests = vi.mocked(api.getBookmarks).mock.calls.length;
   const anchors = vi.mocked(Element.prototype.scrollIntoView).mock.calls.length;
+
   await act(async () => {
     router.history.go(-1);
     await router.load();
   });
   expect(
-    app.container
+    container
       .querySelector('#section-category-tools')
       ?.querySelector('[aria-current="location"] h3')?.textContent,
   ).toBe('React');
-  expect(app.container.querySelector('#section-category-tools')?.textContent).toContain(
-    'react-105',
-  );
-  expect(app.container.querySelector('#section-category-reading')).toBeNull();
+  expect(container.querySelector('#section-category-tools')?.textContent).toContain('react-105');
+  expect(container.querySelector('#section-category-reading')).toBeNull();
   expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 720, behavior: 'instant' });
+
   await act(async () => {
     router.history.go(1);
     await router.load();
   });
-  expect(app.container.querySelector('#section-category-blogs h3')?.textContent).toBe('博客');
+  expect(container.querySelector('#section-category-blogs h3')?.textContent).toBe('博客');
   expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 1200, behavior: 'instant' });
   expect(api.getBookmarks).toHaveBeenCalledTimes(requests);
   expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(anchors);

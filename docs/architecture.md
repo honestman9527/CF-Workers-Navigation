@@ -1,51 +1,40 @@
-# 架构与服务边界
+# 架构与核心设计
 
-## 运行时与代码结构
+## 运行时与目录边界
 
-应用由 Cloudflare Worker、D1 和 React Web 组成。Web 构建到 `dist/web`，由 Wrangler 静态资源配置托管；`/api`、`/api/*` 和 `/health` 进入 Worker，其余页面使用 SPA 回退。
+单包仓库，Worker API 与 React SPA 统一部署。Web 构建到 `dist/web` 由 Wrangler 静态资源托管；`/api`、`/api/*` 与 `/health` 进入 Worker，其余路径走 SPA 回退。
 
-| 目录           | 职责                                   |
-| -------------- | -------------------------------------- |
-| `src/worker/`  | Hono 路由、业务服务、D1 访问和响应 DTO |
-| `src/web/`     | React 页面与前端功能                   |
-| `src/shared/`  | API 契约、端点、客户端及跨端纯逻辑     |
-| `migrations/`  | D1 schema 迁移与 FTS 触发器            |
-| `test/unit/`   | shared、Web 和纯逻辑单元测试           |
-| `test/worker/` | Workers 运行时及 D1 集成测试           |
+| 目录           | 职责                                              |
+| -------------- | ------------------------------------------------- |
+| `src/shared/`  | 跨端 API 契约、客户端、导航落点、主题与标签纯规则 |
+| `src/worker/`  | Hono 路由、业务服务、Drizzle schema 与 D1 访问    |
+| `src/web/`     | React 页面、组件与前端功能模块                    |
+| `migrations/`  | D1 schema 迁移、部分唯一索引与 FTS5/约束触发器    |
+| `test/unit/`   | shared、Web 与零 I/O Worker 纯逻辑单元测试        |
+| `test/worker/` | Cloudflare Workers 运行时与 D1 集成测试           |
 
-路由负责参数校验和 HTTP 响应，`src/worker/services/` 执行业务规则和数据访问。跨端类型、API 客户端、导航落点、主题和标签规则位于 `src/shared/`。Worker、Web、shared 使用独立 TypeScript 配置；依赖边界由 Oxlint 规则约束。具体验证方法见[测试指南](testing.md)。
+依赖方向由独立 `tsconfig.*.json` 与 `.oxlintrc.json` 强制约束：`shared` 不依赖 `web`/`worker`；`worker` 不依赖 `web`；`web` 仅经 `shared` 访问 Worker；前台导航模块不依赖后台管理模块；共享书签 Hook 不依赖 UI 组件或后台模块。
 
-## 数据写入与传输
+## 数据模型与 D1 约定
 
-书签新增、编辑、复制及标签合并、删除按操作使用 D1 batch，失败时不保留该操作的部分变更。标签替换与普通书签写入处于同一原子操作内。导入按批次写入，不是整个文件的原子事务，失败时此前已提交的批次可能保留，详见[导入与导出](import-export.md#导入)。
+Drizzle schema 定义在 `src/worker/schema.ts`，完整结构由 `migrations/` 共同维护（FTS5 虚拟表、同步触发器与部分约束仅存在于迁移 SQL）：
 
-导出在 [transfer-export service](../src/worker/services/transfer-export.ts) 中分页读取并流式输出。导入先由 `src/worker/transfer/plan.ts` 做无数据库依赖的引用校验、冲突规划和分类层级归整，再由服务分块读取和写入。格式、兼容和部分写入规则以[导入与导出](import-export.md)为准。
+- **核心表**：`categories`、`bookmarks`、`tags`、`bookmark_tags`、`settings`。
+- **关键约束**：
+  - 分类最多两层；内置「常用」由 `system_key = 'common'` 标识，禁止删除或降为子分类。由服务端与 SQLite 触发器双重保护。
+  - 书签通过 `archived_at` 归档、`deleted_at` 软删除；URL 唯一性仅约束同一分类（或未分类区）内未删除记录。
+  - FTS5 虚拟表索引标题、描述与 URL，由触发器同步。
+- **迁移原则**：只新增迁移、不修改已发布迁移；线上先执行向后兼容迁移再发布代码（代码回滚不会撤销迁移）。历史深层分类升级会自动提升至二级并固化必要的私有权限。
+- **D1 查询预算**：受单条 SQL 100 绑定参数限制，批量排序（上限 500 ID）与导入均按参数预算分块；列表/搜索/导出先分页再聚合当页标签，避免 N+1。
 
-## 权限继承
+## 核心业务设计
 
-分类和书签都保存显式 `public` 或 `private` 权限。若书签自身或分类路径中任一项为 `private`，书签有效权限为私有；祖先私有不能被后代的公开设置覆盖。规则实现位于 `src/worker/visibility-rules.ts`，查询过滤由 `src/worker/visibility.ts` 构造。
+- **权限继承**：分类与书签均存储显式 `public`/`private`（数据库默认私有，新建遵循站点默认权限）。书签自身或任一祖先分类为 `private` 即视为私有，后代公开设置不可覆盖祖先私有。移动或删除私有祖先分类时，系统会固化受影响子项的私有权限。规则位于 `src/worker/visibility-rules.ts` 与 `src/worker/visibility.ts`。
+- **写入原子性**：常规书签增改复制、排序及标签合并/删除按操作走单次 D1 `batch` 原子提交。导入先由 `src/worker/transfer/plan.ts` 完成零 I/O 校验与冲突规划，再分批写入，不是整文件原子事务，失败时可能保留已提交批次；导出由 `src/worker/services/transfer-export.ts` 游标分页流式输出。
+- **同源图标代理**：书签与搜索引擎图标经签名接口 `GET /api/v1/icons/proxy` 抓取，签名绑定范围、目标与代理模板版本。公开图标允许浏览器与边缘缓存；私有图标需认证且禁止共享缓存；SVG 响应附加 sandbox CSP；前端对失败图标做有界内存缓存。
+- **首屏与分页**：首页默认落点为内置「常用」（无可见分类时落入未分类），由 `src/shared/navigation.ts` 统一解析 URL 与首屏范围，兼容旧入口 `/launch`（`mode=web`）和 `/workspace`（`mode=site`）。前台浏览/搜索用游标分页，后台表格用 `offset` 页码分页以展示总数。前端缓存按身份隔离，登出或会话失效时取消在途请求并清空。
 
-新建内容遵循站点默认权限。移动或删除分类会重新评估分类路径；若私有祖先消失，系统会固化必要的私有权限，避免内容意外公开。访客无法读取私有内容，其标签和计数也不会泄漏私有数据。API 契约见[API 与权限](api.md)，迁移默认值见[数据库与迁移](database.md#数据模型)。
+## 前端视觉与安全基线
 
-## 图标与缓存
-
-书签和搜索引擎图标通过同源签名接口 `GET /api/v1/icons/proxy` 获取。签名覆盖公开/私有范围、图标目标及代理模板版本，修改模板后旧 URL 自动失效。
-
-- 公开图标可由浏览器和 Cloudflare 边缘缓存。
-- 私有图标需要管理员身份，且不会写入共享边缘缓存。
-- 上游抓取限制目标地址、响应体大小和内容类型；SVG 响应采用 sandbox CSP。
-- 前端对失败图标使用有界内存缓存，避免切页时反复请求。
-
-缓存头、签名参数和错误行为见[API 与权限](api.md#公开访问)。
-
-## 导航、分页与缓存
-
-首页默认进入内置「常用」分类。若访客没有可见分类，则显示未分类内容。`src/shared/navigation.ts` 统一解析 URL、搜索状态和默认落点，避免首屏预取与页面挂载使用不同的范围。
-
-前台分类浏览和站内搜索按游标连续加载书签；后台表格使用页码分页以支持总数。列表查询先过滤和分页，再聚合当前页所需标签，避免全量关联扫描。前端缓存限于当前页面与身份，身份变化或会话失效时清理；取消的旧请求不能覆盖新查询结果。详细参数见[API 与权限](api.md#列表与搜索参数)。
-
-## Web 安全与外观
-
-构建插件为静态资源生成 `_headers`，配置 CSP、安全响应头和资源缓存。API 响应头独立由 Worker 管理。页面外观初始化脚本在首屏同步恢复主题偏好，减少闪烁；具体视觉变量、交互和渐进增强要求见[视觉设计规范](../DESIGN.md)。
-
-生产 D1 查询成本与延迟需要结合实际数据量观察。表结构、索引、触发器和预算见[数据库与迁移](database.md#d1-查询预算)。
+- **安全头与首屏防闪烁**：构建插件为静态资源生成 `_headers`（CSP、安全头与缓存），API 安全头由 Worker 独立输出；`src/web/index.html` 内联初始化脚本在首屏同步恢复亮暗主题与配色。
+- **视觉与无障碍约定**：前后台共享中性 Slate 语义 token（`src/web/styles.css`），基础组件统一复用 `src/web/components/ui`；自定义主题色与壁纸遮罩须保证文本满足 WCAG AA 对比度；保留 `:focus-visible`、完整键盘路径与浮层关闭后焦点恢复；尊重 `prefers-reduced-motion` 与 `prefers-contrast`，现代 CSS/View Transitions 按能力渐进增强。

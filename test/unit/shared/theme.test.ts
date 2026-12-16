@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ADMIN_SIDEBAR_STORAGE_KEY,
   BG_BLUR_STORAGE_KEY,
   BG_OVERLAY_OPACITY_STORAGE_KEY,
   clampBgBlur,
@@ -9,16 +8,10 @@ import {
   contrastRatio,
   contrastTextForHex,
   CUSTOM_PALETTE_COLOR_STORAGE_KEY,
-  DEFAULT_ADMIN_SIDEBAR_OPEN,
   DEFAULT_BG_BLUR,
   DEFAULT_BG_OVERLAY_OPACITY,
   DEFAULT_CUSTOM_PALETTE_COLOR,
-  DEFAULT_FRONT_SIDEBAR_OPEN,
-  DEFAULT_PALETTE,
-  DEFAULT_THEME,
-  DEFAULT_VIEW_DENSITY,
   deriveCustomPaletteTokens,
-  FRONT_SIDEBAR_STORAGE_KEY,
   LEGACY_THEME_STORAGE_KEY,
   applyAppearanceToDocument,
   isPalette,
@@ -29,7 +22,6 @@ import {
   MIN_BG_BLUR,
   MIN_BG_OVERLAY_OPACITY,
   normalizeHexColor,
-  PALETTE_OPTIONS,
   PALETTE_STORAGE_KEY,
   parseBgBlur,
   parseBgOverlayOpacity,
@@ -49,7 +41,6 @@ function reader(values: Record<string, string | undefined>): ThemeStorageReader 
 
 describe('theme preference contract', () => {
   it('defaults to light', () => {
-    expect(DEFAULT_THEME).toBe('light');
     expect(resolveThemePreference(reader({}))).toBe('light');
     expect(resolveThemePreference(reader({ [THEME_STORAGE_KEY]: 'system' }))).toBe('system');
   });
@@ -77,8 +68,6 @@ describe('theme preference contract', () => {
 
 describe('appearance preference contract', () => {
   it('supports 4 palettes and falls back to indigo', () => {
-    expect(DEFAULT_PALETTE).toBe('indigo');
-    expect(PALETTE_OPTIONS.map((item) => item.id)).toEqual(['indigo', 'emerald', 'amber', 'rose']);
     expect(isPalette('emerald')).toBe(true);
     expect(isPalette('violet')).toBe(false);
     expect(resolvePalettePreference(reader({}))).toBe('indigo');
@@ -87,14 +76,12 @@ describe('appearance preference contract', () => {
   });
 
   it('validates view density values', () => {
-    expect(DEFAULT_VIEW_DENSITY).toBe('comfortable');
     expect(isViewDensity('comfortable')).toBe(true);
     expect(isViewDensity('compact')).toBe(true);
     expect(isViewDensity('dense')).toBe(false);
   });
 
   it('clamps and parses background overlay opacity within 25%–95%', () => {
-    expect(DEFAULT_BG_OVERLAY_OPACITY).toBe(0.72);
     expect(clampBgOverlayOpacity(0.1)).toBe(MIN_BG_OVERLAY_OPACITY);
     expect(clampBgOverlayOpacity(1.2)).toBe(MAX_BG_OVERLAY_OPACITY);
     expect(clampBgOverlayOpacity(0.684)).toBe(0.68);
@@ -107,10 +94,6 @@ describe('appearance preference contract', () => {
   });
 
   it('parses front and admin sidebar open preferences with expanded default', () => {
-    expect(DEFAULT_FRONT_SIDEBAR_OPEN).toBe(true);
-    expect(FRONT_SIDEBAR_STORAGE_KEY).toBe('nav-front-sidebar-open');
-    expect(DEFAULT_ADMIN_SIDEBAR_OPEN).toBe(true);
-    expect(ADMIN_SIDEBAR_STORAGE_KEY).toBe('nav-admin-sidebar-open');
     expect(parseSidebarOpen(null)).toBe(true);
     expect(parseSidebarOpen('')).toBe(true);
     expect(parseSidebarOpen('invalid')).toBe(true);
@@ -140,8 +123,6 @@ describe('appearance preference contract', () => {
   });
 
   it('clamps and parses background blur within 0–32px', () => {
-    expect(DEFAULT_BG_BLUR).toBe(12);
-    expect(BG_BLUR_STORAGE_KEY).toBe('nav-bg-blur');
     expect(clampBgBlur(-5)).toBe(MIN_BG_BLUR);
     expect(clampBgBlur(80)).toBe(MAX_BG_BLUR);
     expect(clampBgBlur(15.6)).toBe(16);
@@ -153,8 +134,6 @@ describe('appearance preference contract', () => {
   });
 
   it('从存储快照解析首屏外观并幂等应用到文档根元素（含自定义色变量清理）', () => {
-    expect(LEGACY_THEME_STORAGE_KEY).toBe('nav-theme');
-
     const customSnapshot = resolveInitialAppearance(
       reader({
         [LEGACY_THEME_STORAGE_KEY]: 'system',

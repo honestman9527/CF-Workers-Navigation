@@ -1,40 +1,25 @@
-// @vitest-environment jsdom
 import { act, useState } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import { api, ApiError } from '@/api/client';
 import { useBookmarkReorder } from '@/features/bookmarks/useBookmarkReorder';
 
 import { mount } from '../../render';
 
-vi.mock('@/api/client', () => {
-  class MockApiError extends Error {
-    status: number;
-    code: string;
-    constructor(status: number, code: string, message: string) {
-      super(message);
-      this.status = status;
-      this.code = code;
-    }
-  }
+vi.mock('@/api/client', async () => {
+  const { ApiError: RealApiError } = await import('@shared/api/client');
   return {
     api: {
       reorderBookmarks: vi.fn(),
     },
-    ApiError: MockApiError,
+    ApiError: RealApiError,
   };
 });
 
 type Item = { id: number };
 
-let app: Awaited<ReturnType<typeof mount>>;
-
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-afterEach(async () => {
-  await app?.cleanup();
 });
 
 it('乐观应用重排并持久化成功，并发保存期间忽略二次触发，失败精确回滚并提示错误', async () => {
@@ -68,7 +53,7 @@ it('乐观应用重排并持久化成功，并发保存期间忽略二次触发�
       }),
   );
 
-  app = await mount(<Host />);
+  await mount(<Host />);
 
   // 触发首次保存：立即乐观更新并进入 saving，期间二次请求被拦截
   let firstPromise!: Promise<boolean>;
@@ -138,7 +123,7 @@ it('跨作用域切换后安全忽略过期响应与过期回滚，401 统一透
       }),
   );
 
-  app = await mount(<Host />);
+  await mount(<Host />);
 
   // 在 cat-a 发起重排，但请求未返回前切换到 cat-b
   let oldPromise!: Promise<boolean>;
@@ -163,7 +148,7 @@ it('跨作用域切换后安全忽略过期响应与过期回滚，401 统一透
 
   // 新作用域遇 401：触发 onUnauthorized 且不触发普通 onError
   vi.mocked(api.reorderBookmarks).mockRejectedValueOnce(
-    new ApiError(401, 'unauthorized', '登录过期'),
+    new ApiError(401, '登录过期', 'unauthorized'),
   );
   await act(async () => {
     expect(await apiHandle.reorder([20, 10])).toBe(false);

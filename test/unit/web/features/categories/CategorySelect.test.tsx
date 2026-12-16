@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Bookmark, Category } from '@shared/api/types';
 
 import { act, useState } from 'react';

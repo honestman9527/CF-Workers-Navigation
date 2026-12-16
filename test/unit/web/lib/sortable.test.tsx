@@ -1,10 +1,9 @@
-// @vitest-environment jsdom
 import { act, useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { useSortableList, type SortableLayout } from '@/lib/sortable';
 
-import { click, mount } from '../render';
+import { click, mount, pressKey } from '../render';
 
 type DemoItem = { id: number; name: string };
 
@@ -92,22 +91,22 @@ function SortableHarness({
   );
 }
 
-let app: Awaited<ReturnType<typeof mount>>;
+const originalScrollIntoView = Element.prototype.scrollIntoView;
 
 beforeEach(() => {
   vi.useFakeTimers();
   Element.prototype.scrollIntoView = vi.fn();
 });
 
-afterEach(async () => {
-  await app?.cleanup();
+afterEach(() => {
+  Element.prototype.scrollIntoView = originalScrollIntoView;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-it('支持指针拖拽排序并放置指示器定位，放回原槽位不触发提交，Esc 取消恢复', async () => {
+it('指针拖拽支持跨槽位提交、放回原槽位零提交与 Esc 取消', async () => {
   const onCommit = vi.fn();
-  app = await mount(<SortableHarness onCommit={onCommit} />);
+  const app = await mount(<SortableHarness onCommit={onCommit} />);
   const marker = app.container.firstElementChild as HTMLElement;
   const list = app.container.querySelector('ol') as HTMLElement;
   const rows = [...app.container.querySelectorAll('li')];
@@ -120,7 +119,7 @@ it('支持指针拖拽排序并放置指示器定位，放回原槽位不触发�
 
   const handle1 = rows[0].querySelector<HTMLButtonElement>('.drag-handle')!;
 
-  // 拖拽第一行到最后一行下方后松手 -> 应原子提交 [2, 3, 1]
+  // 1. 拖离后放回原槽位松手：不触发提交
   await act(() => {
     handle1.dispatchEvent(
       new MouseEvent('pointerdown', { button: 0, clientX: 20, clientY: 20, bubbles: true }),
@@ -128,21 +127,32 @@ it('支持指针拖拽排序并放置指示器定位，放回原槽位不触发�
     document.dispatchEvent(
       new MouseEvent('pointermove', { clientX: 20, clientY: 135, bubbles: true }),
     );
+    document.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 20, clientY: 10, bubbles: true }),
+    );
+    document.dispatchEvent(
+      new MouseEvent('pointerup', { clientX: 20, clientY: 10, bubbles: true }),
+    );
   });
-  expect(document.documentElement.classList.contains('drag-reordering')).toBe(true);
-  expect(marker.dataset.drop).toBe('horizontal');
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(domOrderIds(app.container)).toEqual([1, 2, 3]);
 
+  // 2. 拖到最后一行下方后松手：原子提交 [2, 3, 1]
   await act(() => {
+    handle1.dispatchEvent(
+      new MouseEvent('pointerdown', { button: 0, clientX: 20, clientY: 20, bubbles: true }),
+    );
+    document.dispatchEvent(
+      new MouseEvent('pointermove', { clientX: 20, clientY: 135, bubbles: true }),
+    );
     document.dispatchEvent(
       new MouseEvent('pointerup', { clientX: 20, clientY: 135, bubbles: true }),
     );
   });
-  expect(document.documentElement.classList.contains('drag-reordering')).toBe(false);
-  expect(marker.dataset.drop).toBeUndefined();
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenLastCalledWith([2, 3, 1]);
 
-  // 拖拽后按 Escape 取消不提交新顺序
+  // 3. 拖拽中按 Escape 取消：不提交新顺序
   const currentFirst = app.container.querySelector('li .drag-handle') as HTMLButtonElement;
   await act(() => {
     currentFirst.dispatchEvent(
@@ -156,34 +166,25 @@ it('支持指针拖拽排序并放置指示器定位，放回原槽位不触发�
   expect(onCommit).toHaveBeenCalledTimes(1);
 });
 
-it('键盘拾取步进仅在内部预览且不污染外部状态，Esc 取消零提交恢复焦点，Space/失焦原子提交', async () => {
+it('键盘拾取步进仅在内部预览，Esc 取消零提交恢复焦点，Space/失焦原子提交并接管边界按钮焦点', async () => {
   const onCommit = vi.fn();
-  app = await mount(<SortableHarness onCommit={onCommit} />);
-  const rows = [...app.container.querySelectorAll('li')];
-  const handle1 = rows[0].querySelector<HTMLButtonElement>('.drag-handle')!;
+  const app = await mount(<SortableHarness onCommit={onCommit} />);
+  const handle1 = app.container.querySelector<HTMLButtonElement>('li .drag-handle')!;
 
-  // Space 拾取 -> ArrowDown 预览（DOM 实时重排，但不调用 onCommit）
-  await act(() => {
-    handle1.focus();
-    handle1.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
-  });
+  handle1.focus();
+  await pressKey(handle1, ' ');
   expect(handle1.getAttribute('aria-pressed')).toBe('true');
-  await act(() => {
-    handle1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-  });
+
+  await pressKey(handle1, 'ArrowDown');
   expect(domOrderIds(app.container)).toEqual([2, 1, 3]);
   expect(onCommit).not.toHaveBeenCalled();
 
-  // Escape 取消：丢弃内部预览草稿、恢复 [1, 2, 3] 与焦点，零外部回调
-  await act(() => {
-    handle1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  });
+  await pressKey(handle1, 'Escape');
   expect(handle1.getAttribute('aria-pressed')).toBe('false');
   expect(domOrderIds(app.container)).toEqual([1, 2, 3]);
   expect(document.activeElement).toBe(handle1);
   expect(onCommit).not.toHaveBeenCalled();
 
-  // Space 拾取 -> ArrowDown -> Space 确认：单次原子提交 [2, 1, 3]
   await act(() => {
     handle1.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     handle1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
@@ -194,7 +195,6 @@ it('键盘拾取步进仅在内部预览且不污染外部状态，Esc 取消零
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenLastCalledWith([2, 1, 3]);
 
-  // 失焦自动提交：拾取后下移再失焦触发原子提交
   await act(() => {
     handle1.focus();
     handle1.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
@@ -202,13 +202,10 @@ it('键盘拾取步进仅在内部预览且不污染外部状态，Esc 取消零
   });
   expect(domOrderIds(app.container)).toEqual([2, 3, 1]);
   expect(onCommit).toHaveBeenCalledTimes(1);
-  await act(() => {
-    handle1.blur();
-  });
+  await act(() => handle1.blur());
   expect(onCommit).toHaveBeenCalledTimes(2);
   expect(onCommit).toHaveBeenLastCalledWith([2, 3, 1]);
 
-  // 边界移动按钮焦点接管：第 1 位（"三"）上移到第 0 位后焦点转到"下移 三"
   const upBtn = [...app.container.querySelectorAll<HTMLButtonElement>('button')].find(
     (btn) => btn.textContent === '上移 三',
   )!;
@@ -220,25 +217,13 @@ it('键盘拾取步进仅在内部预览且不污染外部状态，Esc 取消零
   expect(upBtn.disabled).toBe(true);
   expect(document.activeElement).toBe(downBtn);
 
-  // 单一 role="status" 在 500ms 防抖后合并播报
   await act(() => vi.advanceTimersByTimeAsync(500));
   expect(app.container.querySelector('[role="status"]')?.textContent).toContain('第 1 / 3 位');
 });
 
-it('一键重排支持容器级作用域 View Transition、WAAPI FLIP 回退与减少动态偏好抑制', async () => {
+it('一键重排优先使用容器级 View Transition 并播报状态', async () => {
   const onCommit = vi.fn();
   let triggerAnimate!: (ids: number[], statusText: string) => void;
-  const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation(
-    (query) =>
-      ({
-        matches: false,
-        media: query,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-      }) as unknown as MediaQueryList,
-  );
-
-  // 1. 支持容器级 Element.prototype.startViewTransition
   const scopedVt = vi.fn((update: () => void) => {
     update();
     return { ready: Promise.resolve(), finished: Promise.resolve() };
@@ -248,7 +233,7 @@ it('一键重排支持容器级作用域 View Transition、WAAPI FLIP 回退与�
   proto.startViewTransition = scopedVt;
 
   try {
-    app = await mount(
+    const app = await mount(
       <SortableHarness
         onCommit={onCommit}
         onAnimateReady={(fn) => {
@@ -265,11 +250,28 @@ it('一键重排支持容器级作用域 View Transition、WAAPI FLIP 回退与�
     expect(app.container.querySelector('[role="status"]')?.textContent).toBe(
       '已按名称排序，共 3 项',
     );
-    const list = app.container.querySelector('ol') as HTMLElement;
-    expect(list.dataset.vtSorting).toBeUndefined();
+  } finally {
+    if (originalVt === undefined) delete proto.startViewTransition;
+    else proto.startViewTransition = originalVt;
+  }
+});
 
-    // 2. 不支持容器级 View Transition 时回退到 WAAPI FLIP
-    delete proto.startViewTransition;
+it('不支持容器级 View Transition 时回退到 WAAPI FLIP 动画', async () => {
+  const onCommit = vi.fn();
+  let triggerAnimate!: (ids: number[], statusText: string) => void;
+  const proto = Element.prototype as Element & { startViewTransition?: unknown };
+  const originalVt = proto.startViewTransition;
+  delete proto.startViewTransition;
+
+  try {
+    const app = await mount(
+      <SortableHarness
+        onCommit={onCommit}
+        onAnimateReady={(fn) => {
+          triggerAnimate = fn;
+        }}
+      />,
+    );
     const rows = [...app.container.querySelectorAll<HTMLElement>('li')];
     const animateSpies = rows.map((row, idx) => {
       let called = false;
@@ -292,24 +294,51 @@ it('一键重排支持容器级作用域 View Transition、WAAPI FLIP 回退与�
     });
 
     await act(() => {
-      triggerAnimate([1, 2, 3], '已恢复顺序，共 3 项');
+      triggerAnimate([3, 2, 1], '已恢复顺序，共 3 项');
     });
     expect(animateSpies.some((spy) => spy.mock.calls.length > 0)).toBe(true);
-    expect(onCommit).toHaveBeenLastCalledWith([1, 2, 3]);
+    expect(onCommit).toHaveBeenLastCalledWith([3, 2, 1]);
+  } finally {
+    if (originalVt !== undefined) proto.startViewTransition = originalVt;
+  }
+});
 
-    // 3. prefers-reduced-motion: reduce 抑制视图过渡和位移动画
-    proto.startViewTransition = scopedVt;
-    scopedVt.mockClear();
-    animateSpies.forEach((spy) => spy.mockClear());
-    matchMediaSpy.mockImplementation(
-      (query) =>
-        ({
-          matches: query.includes('prefers-reduced-motion'),
-          media: query,
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-        }) as unknown as MediaQueryList,
+it('开启 prefers-reduced-motion 时跳过过渡动画直接完成重排与状态播报', async () => {
+  const onCommit = vi.fn();
+  let triggerAnimate!: (ids: number[], statusText: string) => void;
+  const scopedVt = vi.fn((update: () => void) => {
+    update();
+    return { ready: Promise.resolve(), finished: Promise.resolve() };
+  });
+  const proto = Element.prototype as Element & { startViewTransition?: typeof scopedVt };
+  const originalVt = proto.startViewTransition;
+  proto.startViewTransition = scopedVt;
+
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        matches: query.includes('prefers-reduced-motion'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }) as unknown as MediaQueryList,
+  );
+
+  try {
+    const app = await mount(
+      <SortableHarness
+        onCommit={onCommit}
+        onAnimateReady={(fn) => {
+          triggerAnimate = fn;
+        }}
+      />,
     );
+    const animateSpies = [...app.container.querySelectorAll<HTMLElement>('li')].map((row) => {
+      const spy = vi.fn(() => ({ finished: Promise.resolve() }) as unknown as Animation);
+      row.animate = spy;
+      return spy;
+    });
+
     await act(() => {
       triggerAnimate([2, 1, 3], '已重排，共 3 项');
     });

@@ -130,4 +130,55 @@ describe('nav shared api client', () => {
       message: 'No access',
     });
   });
+
+  it('returns null on 204 empty responses and omits Authorization when token is empty', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    const client = createApiClient({
+      baseUrl: 'https://nav.example.com',
+      getToken: () => '',
+      fetch,
+    });
+
+    await expect(client.reorderBookmarks([1, 2])).resolves.toBeNull();
+    const [, init] = fetch.mock.calls[0];
+    const headers = new Headers(init?.headers);
+    expect(headers.has('Authorization')).toBe(false);
+    expect(headers.get('Content-Type')).toBe('application/json');
+  });
+
+  it('falls back to a generic ApiError message on non-JSON error pages', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response('<html><body>502 Bad Gateway</body></html>', {
+        status: 502,
+        headers: { 'Content-Type': 'text/html' },
+      }),
+    );
+    const client = createApiClient({ fetch });
+
+    await expect(client.getBookmarks()).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 502,
+      message: 'Request failed',
+    });
+  });
+
+  it('serializes bootstrap query options', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ authenticated: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    const client = createApiClient({ baseUrl: 'https://nav.example.com', fetch });
+
+    await client.getBootstrap({ category: 'tools', q: 'cf', tag: 'dev', mode: 'site' });
+
+    const query = new URL(String(fetch.mock.calls[0]?.[0])).searchParams;
+    expect(query.get('category')).toBe('tools');
+    expect(query.get('q')).toBe('cf');
+    expect(query.get('tag')).toBe('dev');
+    expect(query.get('mode')).toBe('site');
+  });
 });

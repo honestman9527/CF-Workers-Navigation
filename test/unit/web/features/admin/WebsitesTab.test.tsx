@@ -1,166 +1,184 @@
-// @vitest-environment jsdom
-import type { Bookmark, BookmarkInput } from '@shared/api/types';
+import type { Bookmark, Settings } from '@shared/api/types';
 
+import { Provider, createStore } from 'jotai';
 import { act } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
-import { pushToast } from '@/components/ui/toast';
+import { Toaster } from '@/components/ui/toast';
 import { WebsitesTab } from '@/features/admin/WebsitesTab';
 
-import { buttonWithText, click, mount } from '../../render';
+import { buttonWithText, click, fill, mount, pressKey } from '../../render';
 
-const mocks = vi.hoisted(() => ({
-  refresh: vi.fn(),
-  setOrder: vi.fn(),
-  query: vi.fn(),
-  auth: { logout: vi.fn() },
-  items: [] as Bookmark[],
-  error: '连接失败' as string | null,
-}));
+const mocks = vi.hoisted(() => ({ auth: { logout: vi.fn() } }));
 vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
-vi.mock('@/components/ui/toast', () => ({ pushToast: vi.fn(), Toaster: () => null }));
-vi.mock('@/api/client', () => ({
-  api: {
-    getTags: vi.fn(),
-    getCategories: vi.fn(),
-    updateBookmark: vi.fn(),
-    createBookmark: vi.fn(),
-    copyBookmark: vi.fn(),
-    reorderBookmarks: vi.fn(),
-  },
-  ApiError: class extends Error {},
-}));
-vi.mock('@/features/bookmarks/BookmarkForm', () => ({
-  BookmarkForm: ({ onSubmit }: { onSubmit: (input: BookmarkInput) => Promise<void> }) => (
-    <button onClick={() => void onSubmit({ title: '新增网站', url: 'https://new.example.com' })}>
-      提交测试草稿
-    </button>
-  ),
-}));
-vi.mock('@/features/bookmarks/usePagedBookmarks', () => ({
-  PAGE_SIZES: [10, 20, 50, 100],
-  usePagedBookmarks: (options: unknown) => {
-    mocks.query(options);
-    return {
-      items: mocks.items,
-      loading: false,
-      error: mocks.error,
-      total: mocks.items.length,
-      page: 1,
-      totalPages: 1,
-      setOrder: mocks.setOrder,
-      refresh: mocks.refresh,
-    };
-  },
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: {
+      getBookmarks: vi.fn(),
+      searchBookmarks: vi.fn(),
+      getTags: vi.fn(),
+      getCategories: vi.fn(),
+      getSettings: vi.fn(),
+      updateBookmark: vi.fn(),
+      createBookmark: vi.fn(),
+      copyBookmark: vi.fn(),
+      reorderBookmarks: vi.fn(),
+    },
+    ApiError,
+  };
+});
+
+const defaultSettings: Settings = {
+  defaultCategoryVisibility: 'public',
+  defaultBookmarkVisibility: 'public',
+  faviconProxyUrl: 'https://icon.horse/icon/{domain}',
+  faviconProxyEnabled: true,
+  searchEngines: [],
+  defaultEngineId: 'google',
+  backgroundImageUrl: '',
+  backgroundImageEnabled: false,
+};
+
+function makeRow(id: number, title: string, sortOrder: number): Bookmark {
+  return {
+    id,
+    title,
+    url: `https://site-${id}.example.com`,
+    tags: [],
+    categoryId: 2,
+    archivedAt: null,
+    deletedAt: null,
+    sortOrder,
+    visibility: 'public',
+    effectiveVisibility: 'public',
+    description: null,
+    iconUrl: null,
+    categorySlug: 'dev',
+    categoryName: '开发',
+    createdAt: '2026-10-01 00:00:00',
+    updatedAt: '2026-10-01 00:00:00',
+  };
+}
+
+async function mountTab() {
+  return mount(
+    <Provider store={createStore()}>
+      <WebsitesTab />
+      <Toaster />
+    </Provider>,
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.items = [];
-  mocks.error = '连接失败';
+  vi.mocked(api.getBookmarks).mockResolvedValue({ items: [], total: 0, nextCursor: null });
+  vi.mocked(api.searchBookmarks).mockResolvedValue({ items: [], total: 0, nextCursor: null });
   vi.mocked(api.getTags).mockResolvedValue([]);
   vi.mocked(api.getCategories).mockResolvedValue([]);
+  vi.mocked(api.getSettings).mockResolvedValue(defaultSettings);
 });
 
-it('加载失败显示错误和重试，不误报为空结果', async () => {
-  const app = await mount(<WebsitesTab />);
-  try {
-    expect(app.container.textContent).toContain('连接失败');
-    expect(app.container.textContent).not.toContain('没有符合条件的书签');
-    await click(buttonWithText(app.container, '重试'));
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-  } finally {
-    await app.cleanup();
-  }
+it('加载失败显示错误和重试，不误报为空结果，重试成功后恢复列表', async () => {
+  vi.mocked(api.getBookmarks)
+    .mockRejectedValueOnce(new Error('连接失败'))
+    .mockResolvedValueOnce({ items: [makeRow(1, '已恢复站点', 0)], total: 1, nextCursor: null });
+  const { container } = await mountTab();
+  expect(container.textContent).toContain('连接失败');
+  expect(container.textContent).not.toContain('没有符合条件的书签');
+
+  await click(buttonWithText(container, '重试'));
+  expect(container.textContent).toContain('已恢复站点');
+  expect(container.textContent).not.toContain('连接失败');
 });
 
 it.each([
   { method: 'getCategories', label: '分类' },
   { method: 'getTags', label: '标签' },
 ] as const)('$label 索引首次失败有独立重试入口', async ({ method, label }) => {
-  mocks.error = null;
   vi.mocked(api[method]).mockRejectedValueOnce(new Error(`${label}网络中断`));
-  const app = await mount(<WebsitesTab />);
-  try {
-    expect(app.container.textContent).toContain(`${label}加载失败：${label}网络中断`);
-    await click(buttonWithText(app.container, '重试'));
-    expect(api[method]).toHaveBeenCalledTimes(2);
-    expect(app.container.textContent).not.toContain(`${label}网络中断`);
-  } finally {
-    await app.cleanup();
-  }
+  const { container } = await mountTab();
+  expect(container.textContent).toContain(`${label}加载失败：${label}网络中断`);
+  await click(buttonWithText(container, '重试'));
+  expect(api[method]).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain(`${label}网络中断`);
 });
 
-it('状态始终保持单选，重复点击不会清空', async () => {
-  const app = await mount(<WebsitesTab />);
-  try {
-    await click(buttonWithText(app.container, '全部'));
-    expect(buttonWithText(app.container, '全部').getAttribute('aria-pressed')).toBe('true');
-    await click(buttonWithText(app.container, '使用中'));
-    expect(mocks.query.mock.calls.at(-1)?.[0]).toMatchObject({ view: 'active' });
-    await click(buttonWithText(app.container, '已归档'));
-    expect(mocks.query.mock.calls.at(-1)?.[0]).toMatchObject({ view: 'archive' });
-    expect(
-      app.container.querySelectorAll('[data-slot="toggle-group-item"][aria-pressed="true"]'),
-    ).toHaveLength(1);
-  } finally {
-    await app.cleanup();
-  }
+it('状态筛选保持单选，重复点击不清空，且支持方向键切换焦点', async () => {
+  const { container } = await mountTab();
+  const allBtn = buttonWithText(container, '全部');
+  await click(allBtn);
+  expect(allBtn.getAttribute('aria-pressed')).toBe('true');
+
+  allBtn.focus();
+  await pressKey(allBtn, 'ArrowRight');
+  expect(document.activeElement).toBe(buttonWithText(container, '使用中'));
+
+  await click(buttonWithText(container, '使用中'));
+  expect(api.getBookmarks).toHaveBeenLastCalledWith(
+    expect.objectContaining({ view: 'active' }),
+    expect.any(AbortSignal),
+  );
+
+  await click(buttonWithText(container, '已归档'));
+  expect(api.getBookmarks).toHaveBeenLastCalledWith(
+    expect.objectContaining({ view: 'archive' }),
+    expect.any(AbortSignal),
+  );
+  const pressedStates = [...container.querySelectorAll<HTMLElement>('[aria-pressed="true"]')];
+  expect(pressedStates).toHaveLength(1);
 });
 
-it('保存后的标签刷新失败保留原筛选项，重试期间不重复提交读取', async () => {
-  mocks.error = null;
+it('新增书签后刷新列表与索引并关闭编辑器；标签刷新失败时保留原筛选项', async () => {
   vi.mocked(api.getTags)
     .mockResolvedValueOnce([{ id: 1, name: '保留标签', slug: 'kept', bookmarkCount: 1 }])
     .mockRejectedValueOnce(new Error('刷新断网'));
-  vi.mocked(api.createBookmark).mockResolvedValue({ id: 2 } as Bookmark);
-  const app = await mount(<WebsitesTab />);
-  try {
-    await click(buttonWithText(app.container, '添加书签'));
-    await click(buttonWithText(app.container, '提交测试草稿'));
-    expect(app.container.textContent).toContain('标签加载失败：刷新断网');
-    await click(app.container.querySelector<HTMLElement>('[aria-label="按标签筛选"]')!);
-    expect(document.querySelector('[role="listbox"]')?.textContent).toContain('保留标签');
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
-        option.textContent?.includes('保留标签'),
-      )!,
-    );
-    expect(mocks.query.mock.calls.at(-1)?.[0]).toMatchObject({ tag: 'kept' });
-    let finish!: (value: []) => void;
-    vi.mocked(api.getTags).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const retry = buttonWithText(app.container, '重试');
-    await click(retry);
-    await click(retry);
-    expect(api.getTags).toHaveBeenCalledTimes(3);
-    await act(() => finish([]));
-  } finally {
-    await app.cleanup();
-  }
+  vi.mocked(api.createBookmark).mockResolvedValue(makeRow(2, '新增网站', 0));
+  const { container } = await mountTab();
+
+  await click(buttonWithText(container, '添加书签'));
+  await act(async () => {
+    await import('@/features/bookmarks/BookmarkForm');
+  });
+  await fill(document.querySelector<HTMLInputElement>('#bookmark-url')!, 'https://new.example.com');
+  await fill(document.querySelector<HTMLInputElement>('#bookmark-title')!, '新增网站');
+  await click(document.querySelector<HTMLButtonElement>('form button[type="submit"]')!);
+
+  expect(api.createBookmark).toHaveBeenCalledWith(
+    expect.objectContaining({ title: '新增网站', url: 'https://new.example.com' }),
+  );
+  expect(document.body.textContent).toContain('书签已创建');
+  expect(document.querySelector('#bookmark-url')).toBeNull();
+  expect(container.textContent).toContain('标签加载失败：刷新断网');
+
+  await click(container.querySelector<HTMLElement>('[aria-label="按标签筛选"]')!);
+  expect(document.querySelector('[role="listbox"]')?.textContent).toContain('保留标签');
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+      option.textContent?.includes('保留标签'),
+    )!,
+  );
+  expect(api.getBookmarks).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tag: 'kept' }),
+    expect.any(AbortSignal),
+  );
+
+  let finish!: (value: []) => void;
+  vi.mocked(api.getTags).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const retry = buttonWithText(container, '重试');
+  await click(retry);
+  await click(retry);
+  expect(api.getTags).toHaveBeenCalledTimes(3);
+  await act(() => finish([]));
 });
 
-it('方向键可聚焦下一个状态', async () => {
-  const app = await mount(<WebsitesTab />);
-  try {
-    const all = buttonWithText(app.container, '全部');
-    await act(() => {
-      all.focus();
-      all.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    });
-    expect(document.activeElement === buttonWithText(app.container, '使用中')).toBe(true);
-  } finally {
-    await app.cleanup();
-  }
-});
-
-it('后台复制到分类刷新页码列表与分类和标签索引', async () => {
-  mocks.error = null;
+it('后台复制到分类刷新列表与分类/标签索引并提示成功', async () => {
   vi.mocked(api.getCategories).mockResolvedValue([
     {
       id: 10,
@@ -175,25 +193,13 @@ it('后台复制到分类刷新页码列表与分类和标签索引', async () =
       effectiveVisibility: 'public',
     },
   ]);
-  const bookmark: Bookmark = {
-    id: 1,
-    title: '网站',
-    url: 'https://example.com',
-    tags: [],
+  const bookmark = {
+    ...makeRow(1, '网站', 0),
     categoryId: null,
-    archivedAt: null,
-    deletedAt: null,
-    sortOrder: 0,
-    visibility: 'public',
-    effectiveVisibility: 'public',
-    description: null,
-    iconUrl: null,
     categorySlug: null,
     categoryName: null,
-    createdAt: '2026-10-01 00:00:00',
-    updatedAt: '2026-10-01 00:00:00',
   };
-  mocks.items = [bookmark];
+  vi.mocked(api.getBookmarks).mockResolvedValue({ items: [bookmark], total: 1, nextCursor: null });
   vi.mocked(api.copyBookmark).mockResolvedValue({
     ...bookmark,
     id: 2,
@@ -201,47 +207,22 @@ it('后台复制到分类刷新页码列表与分类和标签索引', async () =
     categorySlug: 'common',
     categoryName: '常用',
   });
-  const app = await mount(<WebsitesTab />);
-  try {
-    await click(app.container.querySelector('[aria-label="复制到分类：网站"]')!);
-    await click(
-      [...document.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
-        btn.textContent?.includes('复制到「常用」'),
-      )!,
-    );
-    expect(api.copyBookmark).toHaveBeenCalledWith(1, 10);
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(api.getTags).toHaveBeenCalledTimes(2);
-    expect(api.getCategories).toHaveBeenCalledTimes(2);
-    expect(pushToast).toHaveBeenCalledWith('已复制到「常用」', 'success');
-  } finally {
-    await app.cleanup();
-  }
+
+  const { container } = await mountTab();
+  await click(container.querySelector<HTMLElement>('[aria-label="复制到分类：网站"]')!);
+  await click(
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((btn) =>
+      btn.textContent?.includes('复制到「常用」'),
+    )!,
+  );
+  expect(api.copyBookmark).toHaveBeenCalledWith(1, 10);
+  expect(api.getBookmarks).toHaveBeenCalledTimes(2);
+  expect(api.getTags).toHaveBeenCalledTimes(2);
+  expect(api.getCategories).toHaveBeenCalledTimes(2);
+  expect(document.body.textContent).toContain('已复制到「常用」');
 });
 
-it('后台编辑保存通过共同规则刷新内容和索引并关闭编辑器', async () => {
-  mocks.error = null;
-  vi.mocked(api.createBookmark).mockResolvedValue({ id: 2, title: '新增网站' } as Bookmark);
-  const app = await mount(<WebsitesTab />);
-  try {
-    await click(buttonWithText(app.container, '添加书签'));
-    await click(buttonWithText(app.container, '提交测试草稿'));
-    expect(api.createBookmark).toHaveBeenCalledWith({
-      title: '新增网站',
-      url: 'https://new.example.com',
-    });
-    expect(mocks.refresh).toHaveBeenCalledOnce();
-    expect(api.getTags).toHaveBeenCalledTimes(2);
-    expect(api.getCategories).toHaveBeenCalledTimes(2);
-    expect(app.container.textContent).not.toContain('提交测试草稿');
-    expect(pushToast).toHaveBeenCalledWith('书签已创建', 'success');
-  } finally {
-    await app.cleanup();
-  }
-});
-
-it('选中分类直属筛选后可上移排序并持久化，失败时自动回滚', async () => {
-  mocks.error = null;
+it('选中分类直属筛选后可排序并持久化，失败回滚，切换视图忽略过期响应', async () => {
   vi.mocked(api.getCategories).mockResolvedValue([
     {
       id: 1,
@@ -268,79 +249,59 @@ it('选中分类直属筛选后可上移排序并持久化，失败时自动回�
       effectiveVisibility: 'public',
     },
   ]);
-  const makeRow = (id: number, title: string, sortOrder: number): Bookmark => ({
-    id,
-    title,
-    url: `https://site-${id}.example.com`,
-    tags: [],
-    categoryId: 2,
-    archivedAt: null,
-    deletedAt: null,
-    sortOrder,
-    visibility: 'public',
-    effectiveVisibility: 'public',
-    description: null,
-    iconUrl: null,
-    categorySlug: 'dev',
-    categoryName: '开发',
-    createdAt: '2026-10-01 00:00:00',
-    updatedAt: '2026-10-01 00:00:00',
+  vi.mocked(api.getBookmarks).mockResolvedValue({
+    items: [makeRow(10, '第一站', 0), makeRow(20, '第二站', 1)],
+    total: 2,
+    nextCursor: null,
   });
-  mocks.items = [makeRow(10, '第一站', 0), makeRow(20, '第二站', 1)];
   vi.mocked(api.reorderBookmarks).mockResolvedValueOnce(undefined);
 
-  const app = await mount(<WebsitesTab />);
-  try {
-    await click(buttonWithText(app.container, '使用中'));
-    await click(app.container.querySelector<HTMLElement>('[aria-label="筛选分类"]')!);
-    await click(
-      [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((btn) =>
-        btn.textContent?.includes('工具'),
-      )!,
-    );
-    // 含子分类的一级默认未开启仅直属，需勾选仅直属才启用排序
-    expect(app.container.textContent).toContain('勾选「仅直属」');
-    await click(
-      [...app.container.querySelectorAll<HTMLElement>('label')]
-        .find((el) => el.textContent?.includes('仅直属'))!
-        .querySelector<HTMLElement>('[role="checkbox"]')!,
-    );
-    expect(mocks.query.mock.calls.at(-1)?.[0]).toMatchObject({
-      view: 'active',
-      category: 'tools',
-      categoryOnly: true,
-    });
-    await click(app.container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
-    expect(mocks.setOrder).toHaveBeenCalledWith([20, 10]);
-    expect(api.reorderBookmarks).toHaveBeenCalledWith([20, 10]);
-    expect(pushToast).toHaveBeenCalledWith('排序已更新', 'success');
+  const { container } = await mountTab();
+  await click(buttonWithText(container, '使用中'));
+  await click(container.querySelector<HTMLElement>('[aria-label="筛选分类"]')!);
+  await click(
+    [...document.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((btn) =>
+      btn.textContent?.includes('工具'),
+    )!,
+  );
+  expect(container.textContent).toContain('勾选「仅直属」');
+  await click(
+    [...container.querySelectorAll<HTMLElement>('label')]
+      .find((el) => el.textContent?.includes('仅直属'))!
+      .querySelector<HTMLElement>('[role="checkbox"]')!,
+  );
+  expect(api.getBookmarks).toHaveBeenLastCalledWith(
+    expect.objectContaining({ view: 'active', category: 'tools', categoryOnly: true }),
+    expect.any(AbortSignal),
+  );
 
-    // 失败时回滚顺序
-    vi.mocked(api.reorderBookmarks).mockRejectedValueOnce(new Error('保存失败'));
-    await click(app.container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
-    expect(mocks.setOrder).toHaveBeenLastCalledWith([10, 20]);
-    expect(pushToast).toHaveBeenLastCalledWith('保存失败', 'error');
+  const rowTitles = () =>
+    [...container.querySelectorAll('tbody tr')].map((tr) => tr.textContent ?? '');
 
-    // 跨作用域切换竞态：发起排序后在请求返回前切换到其他视图，迟到失败被安全忽略
-    let rejectStale!: (error: Error) => void;
-    vi.mocked(api.reorderBookmarks).mockImplementationOnce(
-      () =>
-        new Promise<void>((_, reject) => {
-          rejectStale = reject;
-        }),
-    );
-    mocks.setOrder.mockClear();
-    vi.mocked(pushToast).mockClear();
-    await click(app.container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
-    expect(mocks.setOrder).toHaveBeenCalledWith([20, 10]);
-    await click(buttonWithText(app.container, '已归档'));
-    await act(async () => {
-      rejectStale(new Error('过期请求失败'));
-      await Promise.resolve();
-    });
-    expect(mocks.setOrder).toHaveBeenCalledTimes(1);
-    expect(pushToast).not.toHaveBeenCalled();
-  } finally {
-    await app.cleanup();
-  }
+  await click(container.querySelector<HTMLElement>('[aria-label="上移：第二站"]')!);
+  expect(api.reorderBookmarks).toHaveBeenCalledWith([20, 10]);
+  expect(rowTitles()[0]).toContain('第二站');
+  expect(document.body.textContent).toContain('排序已更新');
+
+  // 失败自动回滚回 [20, 10]
+  vi.mocked(api.reorderBookmarks).mockRejectedValueOnce(new Error('保存失败'));
+  await click(container.querySelector<HTMLElement>('[aria-label="上移：第一站"]')!);
+  expect(rowTitles()[0]).toContain('第二站');
+  expect(document.body.textContent).toContain('保存失败');
+
+  // 跨视图切换竞态：迟到失败不覆盖且不弹出过期错误
+  let rejectStale!: (error: Error) => void;
+  vi.mocked(api.reorderBookmarks).mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectStale = reject;
+      }),
+  );
+  await click(container.querySelector<HTMLElement>('[aria-label="上移：第一站"]')!);
+  await click(buttonWithText(container, '已归档'));
+  await act(async () => {
+    rejectStale(new Error('过期请求失败'));
+    await Promise.resolve();
+  });
+  expect(document.body.textContent).not.toContain('过期请求失败');
 });

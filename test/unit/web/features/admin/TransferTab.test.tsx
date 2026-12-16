@@ -1,22 +1,23 @@
-// @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-import { api } from '@/api/client';
+import { api, ApiError } from '@/api/client';
 import { TransferTab } from '@/features/admin/TransferTab';
 
 import { buttonWithText, click, mount } from '../../render';
 
 const mocks = vi.hoisted(() => ({ auth: { logout: vi.fn() } }));
 vi.mock('@/features/auth/useAuthContext', () => ({ useAuthContext: () => mocks.auth }));
-vi.mock('@/api/client', () => ({
-  api: { importDataAuto: vi.fn() },
-  ApiError: class extends Error {},
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError: RealApiError } = await import('@shared/api/client');
+  return {
+    api: { importDataAuto: vi.fn() },
+    ApiError: RealApiError,
+  };
+});
 
 let app: Awaited<ReturnType<typeof mount>>;
 beforeEach(() => vi.clearAllMocks());
-afterEach(async () => app?.cleanup());
 
 async function selectFile(file: File) {
   const input = app.container.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -100,4 +101,25 @@ it('导入完成显示分类提升数量，保持成功状态', async () => {
   await click(buttonWithText(app.container, '开始导入'));
   expect(app.container.textContent).toContain('已将 2 个深层分类提升到二级');
   expect(app.container.textContent).not.toContain('导入失败');
+});
+
+it('导入返回 401 时触发登出，其他 ApiError 展示服务端错误提示', async () => {
+  vi.mocked(api.importDataAuto)
+    .mockImplementationOnce(() => ({
+      promise: Promise.reject(new ApiError(413, '文件超过 10 MiB 上限', 'too_large')),
+      abort: vi.fn(),
+    }))
+    .mockImplementationOnce(() => ({
+      promise: Promise.reject(new ApiError(401, '会话已过期', 'unauthorized')),
+      abort: vi.fn(),
+    }));
+  app = await mount(<TransferTab />);
+  const file = new File(['{}'], 'large.json');
+  Object.defineProperty(file, 'text', { value: () => Promise.resolve('{}') });
+  await selectFile(file);
+  await click(buttonWithText(app.container, '开始导入'));
+  expect(app.container.textContent).toContain('文件过大（超过 10MB）');
+
+  await click(buttonWithText(app.container, '开始导入'));
+  expect(mocks.auth.logout).toHaveBeenCalledOnce();
 });

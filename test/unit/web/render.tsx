@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 
-export async function mount(element: ReactNode) {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  window.matchMedia ??= () => ({
+const activeCleanups = new Set<() => Promise<void>>();
+
+export function createDefaultMatchMedia(): typeof window.matchMedia {
+  return (query = '') => ({
     matches: false,
-    media: '',
+    media: query,
     onchange: null,
     addEventListener() {},
     removeEventListener() {},
@@ -15,17 +16,35 @@ export async function mount(element: ReactNode) {
     removeListener() {},
     dispatchEvent: () => false,
   });
+}
+
+export async function mount(element: ReactNode) {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  if (typeof window.matchMedia !== 'function') {
+    window.matchMedia = createDefaultMatchMedia();
+  }
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  await act(async () => root.render(element));
-  return {
-    container,
-    cleanup: async () => {
-      await act(() => root.unmount());
-      container.remove();
-    },
+  let cleaned = false;
+
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    activeCleanups.delete(cleanup);
+    await act(() => root.unmount());
+    container.remove();
   };
+
+  activeCleanups.add(cleanup);
+  await act(async () => root.render(element));
+  return { container, cleanup };
+}
+
+export async function cleanupAll() {
+  for (const cleanup of activeCleanups) {
+    await cleanup();
+  }
 }
 
 export async function fill(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -44,6 +63,18 @@ export async function click(button: HTMLElement) {
     button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     button.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
     button.click();
+  });
+}
+
+export async function pressKey(
+  target: EventTarget,
+  key: string,
+  init: Omit<KeyboardEventInit, 'key'> = {},
+) {
+  await act(() => {
+    target.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+    );
   });
 }
 

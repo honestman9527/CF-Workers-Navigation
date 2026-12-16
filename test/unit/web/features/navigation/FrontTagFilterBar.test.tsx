@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Tag } from '@shared/api/types';
 
 import { act } from 'react';

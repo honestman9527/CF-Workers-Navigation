@@ -17,7 +17,7 @@
     "src/web/**/*.ts",
     "src/web/**/*.tsx",
     "src/web/vite-env.d.ts",
-    "test/unit/web/**/*.test.ts",
-    "test/unit/web/**/*.test.tsx"
+    "test/unit/web/**/*.ts",
+    "test/unit/web/**/*.tsx"
   ]
 }

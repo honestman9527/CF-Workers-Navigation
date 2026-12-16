@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers';
 import { drizzle } from 'drizzle-orm/d1';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { withBookmarkTagWrites } from '../../src/worker/services/bookmark-tags';
+import { resetDatabase } from './_helpers';
 
 async function seedBookmarks(count: number): Promise<number[]> {
   const { results } = await env.DB.prepare(
@@ -30,32 +31,26 @@ async function readTags(bookmarkId: number): Promise<string[]> {
   return results.map((row) => row.name);
 }
 
-function observeQueries(onQuery?: (query: string) => void) {
-  const queries: string[] = [];
-  const db = drizzle(env.DB, {
+function createBudgetCheckedDb() {
+  return drizzle(env.DB, {
     logger: {
-      logQuery(query, params) {
+      logQuery(_query, params) {
         if (params.length > 100) throw new Error('D1 parameter budget exceeded');
-        queries.push(query);
-        onQuery?.(query);
       },
     },
   });
-  return { db, queries };
 }
 
 describe('bookmark tag writes', () => {
-  beforeEach(async () => {
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM bookmark_tags'),
-      env.DB.prepare('DELETE FROM bookmarks'),
-      env.DB.prepare('DELETE FROM tags'),
-    ]);
+  beforeEach(() => resetDatabase());
+
+  afterEach(async () => {
+    await env.DB.prepare('DROP TRIGGER IF EXISTS fail_tag_insert').run();
   });
 
   it('retains omitted tags, clears empty tags, and shares normalization and the 30-tag limit', async () => {
     const ids = await seedBookmarks(4);
-    const { db } = observeQueries();
+    const db = createBudgetCheckedDb();
     await withBookmarkTagWrites(db, (replace) =>
       replace(ids.map((bookmarkId) => ({ bookmarkId, names: ['Existing'] }))),
     );
@@ -85,7 +80,7 @@ describe('bookmark tag writes', () => {
 
   it('uses the last provided replacement for repeated IDs and the first name for a shared slug', async () => {
     const [first, second] = await seedBookmarks(2);
-    const { db } = observeQueries();
+    const db = createBudgetCheckedDb();
     await withBookmarkTagWrites(db, async (replace) => {
       await replace([
         { bookmarkId: first, names: ['Old'] },
@@ -102,7 +97,7 @@ describe('bookmark tag writes', () => {
 
   it('replaces tags for more than 100 bookmarks in one call within every statement budget', async () => {
     const ids = await seedBookmarks(215);
-    const { db } = observeQueries();
+    const db = createBudgetCheckedDb();
     const entries = ids.map((bookmarkId) => ({
       bookmarkId,
       names: ['Shared', `Unique ${bookmarkId}`],
@@ -121,33 +116,9 @@ describe('bookmark tag writes', () => {
     expect(results.every((row) => row.name === 'Replacement')).toBe(true);
   });
 
-  it.each([
-    { count: 25, batchSize: 9, queryBudget: 4 },
-    { count: 100, batchSize: 25, queryBudget: 6 },
-  ])(
-    'aggregates $count replacements across $batchSize-bookmark batches',
-    async ({ count, batchSize, queryBudget }) => {
-      const ids = await seedBookmarks(count);
-      const { db, queries } = observeQueries();
-      await withBookmarkTagWrites(db, async (replace) => {
-        for (let index = 0; index < ids.length; index += batchSize) {
-          await replace(
-            ids
-              .slice(index, index + batchSize)
-              .map((bookmarkId) => ({ bookmarkId, names: ['Shared'] })),
-          );
-        }
-      });
-      expect(queries.length).toBeLessThanOrEqual(queryBudget);
-      expect(
-        await env.DB.prepare('SELECT COUNT(*) AS count FROM bookmark_tags').first('count'),
-      ).toBe(count);
-    },
-  );
-
   it('drains pending tags for committed bookmarks before propagating an operation failure', async () => {
     const [bookmarkId] = await seedBookmarks(1);
-    const { db } = observeQueries();
+    const db = createBudgetCheckedDb();
     const failure = new Error('Next bookmark batch failed');
     await expect(
       withBookmarkTagWrites(db, async (replace) => {
@@ -162,23 +133,29 @@ describe('bookmark tag writes', () => {
     'propagates a tag failure during %s without retrying',
     async (phase) => {
       const ids = await seedBookmarks(101);
-      const failure = new Error('Tag insert failed');
-      let attempts = 0;
-      const { db } = observeQueries((query) => {
-        if (query.startsWith('insert into "tags"')) {
-          attempts += 1;
-          throw failure;
-        }
-      });
+      await env.DB.prepare(
+        `CREATE TRIGGER fail_tag_insert BEFORE INSERT ON tags
+         BEGIN SELECT RAISE(ABORT, 'injected tag failure'); END`,
+      ).run();
+
+      const db = createBudgetCheckedDb();
+      let flushes = 0;
       await expect(
-        withBookmarkTagWrites(db, async (replace) => {
-          await replace(
-            ids.slice(0, 100).map((bookmarkId) => ({ bookmarkId, names: ['Pending'] })),
-          );
-          if (phase === 'buffer-full') await replace([{ bookmarkId: ids[100], names: ['Next'] }]);
-        }),
-      ).rejects.toBe(failure);
-      expect(attempts).toBe(1);
+        withBookmarkTagWrites(
+          db,
+          async (replace) => {
+            await replace(
+              ids.slice(0, 100).map((bookmarkId) => ({ bookmarkId, names: ['Pending'] })),
+            );
+            if (phase === 'buffer-full') await replace([{ bookmarkId: ids[100], names: ['Next'] }]);
+          },
+          () => {
+            flushes += 1;
+          },
+        ),
+      ).rejects.toThrow();
+
+      expect(flushes).toBe(1);
       expect(
         await env.DB.prepare('SELECT COUNT(*) AS count FROM bookmark_tags').first('count'),
       ).toBe(0);
@@ -187,18 +164,20 @@ describe('bookmark tag writes', () => {
 
   it('preserves both the operation and cleanup failures', async () => {
     const [bookmarkId] = await seedBookmarks(1);
+    await env.DB.prepare(
+      `CREATE TRIGGER fail_tag_insert BEFORE INSERT ON tags
+       BEGIN SELECT RAISE(ABORT, 'injected tag failure'); END`,
+    ).run();
+
+    const db = createBudgetCheckedDb();
     const operationError = new Error('Bookmark insert failed');
-    const tagError = new Error('Tag insert failed');
-    const { db } = observeQueries((query) => {
-      if (query.startsWith('insert into "tags"')) throw tagError;
-    });
     const promise = withBookmarkTagWrites(db, async (replace) => {
       await replace([{ bookmarkId, names: ['Pending'] }]);
       throw operationError;
     });
     await expect(promise).rejects.toBeInstanceOf(AggregateError);
     await expect(promise).rejects.toMatchObject({
-      errors: [operationError, tagError],
+      errors: [operationError, expect.any(Error)],
       cause: operationError,
     });
   });

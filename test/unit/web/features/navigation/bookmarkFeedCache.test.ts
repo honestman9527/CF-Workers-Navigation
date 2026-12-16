@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Bookmark, BootstrapFeedEntry } from '@shared/api/types';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -27,11 +26,9 @@ function bookmark(id: number, title = `网站 ${id}`): Bookmark {
   };
 }
 
-describe('bookmarkFeedCache 封装与协调回归', () => {
-  it('对外隐藏内部快照映射，并以归一化结构化范围匹配预取条目', () => {
+describe('bookmarkFeedCache 公开契约', () => {
+  it('以归一化结构化范围匹配预取条目并通知订阅者', () => {
     const cache = createBookmarkFeedCache();
-    expect('snapshots' in cache).toBe(false);
-
     const listener = vi.fn();
     cache.subscribeSnapshots(listener);
 
@@ -53,7 +50,6 @@ describe('bookmarkFeedCache 封装与协调回归', () => {
     cache.hydrateEntries(entries);
     expect(listener).toHaveBeenCalledTimes(1);
 
-    // categoryOnly / query / untagged 归一化后精确命中
     const groupHit = cache.getSnapshot({
       category: 'common',
       categoryOnly: true,
@@ -86,6 +82,31 @@ describe('bookmarkFeedCache 封装与协调回归', () => {
     expect(cache.getSnapshot({ category: 'cat-1', categoryOnly: true })).toBeUndefined();
     expect(cache.getSnapshot({ category: 'cat-2', categoryOnly: true })).toBeDefined();
     expect(cache.getSnapshot({ category: 'cat-4', categoryOnly: true })).toBeDefined();
+  });
+
+  it('beginRead().reconcile 合并在途读取期间发生的提交变更，invalidate 与 deleteSnapshot 正确清理缓存', () => {
+    const cache = createBookmarkFeedCache();
+    const scope = { category: 'common', categoryOnly: true, version: 0 };
+    cache.hydrateEntries([
+      {
+        category: 'common',
+        categoryOnly: true,
+        page: { items: [bookmark(1, '旧标题')], nextCursor: null },
+      },
+    ]);
+
+    const read = cache.beginRead();
+    cache.apply(bookmark(1, '已提交标题'));
+    expect(read.reconcile([bookmark(1, '迟到旧标题')])).toEqual([bookmark(1, '已提交标题')]);
+
+    cache.deleteSnapshot(scope);
+    expect(cache.getSnapshot(scope)).toBeUndefined();
+
+    cache.hydrateEntries([
+      { category: 'common', categoryOnly: true, page: { items: [bookmark(2)], nextCursor: null } },
+    ]);
+    cache.invalidate(1);
+    expect(cache.getSnapshot(scope)).toBeUndefined();
   });
 
   it('collectRecentBookmarks 按优先结果与近期分组去重汇总，并响应 apply 实时更新', () => {

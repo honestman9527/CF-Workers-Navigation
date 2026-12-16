@@ -1,9 +1,8 @@
-// @vitest-environment jsdom
 import type { Bookmark, BootstrapPayload, Category, Tag } from '@shared/api/types';
 
 import { createStore, Provider } from 'jotai';
 import { act, StrictMode, useEffect } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
 import { useAuth } from '@/features/auth/useAuth';
@@ -19,22 +18,19 @@ import { useVisibilityDefaults } from '@/features/visibility/useVisibilityDefaul
 
 import { mount } from '../../render';
 
-vi.mock('@/api/client', () => ({
-  api: {
-    getBootstrap: vi.fn(),
-    me: vi.fn(),
-    login: vi.fn(),
-    logout: vi.fn(),
-  },
-  ApiError: class extends Error {
-    status: number;
-    constructor(message: string, status: number) {
-      super(message);
-      this.status = status;
-    }
-  },
-  invalidateApiRequests: vi.fn(),
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: {
+      getBootstrap: vi.fn(),
+      me: vi.fn(),
+      login: vi.fn(),
+      logout: vi.fn(),
+    },
+    ApiError,
+    invalidateApiRequests: vi.fn(),
+  };
+});
 
 const sampleCategory: Category = {
   id: 1,
@@ -105,19 +101,12 @@ function makePayload(authed: boolean): BootstrapPayload {
   };
 }
 
-let app: Awaited<ReturnType<typeof mount>> | undefined;
-
 beforeEach(() => {
   vi.clearAllMocks();
   window.history.replaceState({}, '', '/');
   vi.mocked(api.me).mockRejectedValue(new Error('401'));
   vi.mocked(api.login).mockResolvedValue(undefined);
   vi.mocked(api.logout).mockResolvedValue(undefined);
-});
-
-afterEach(async () => {
-  await app?.cleanup();
-  app = undefined;
 });
 
 describe('冷启动聚合水合通道与身份隔离生命周期', () => {
@@ -159,7 +148,7 @@ describe('冷启动聚合水合通道与身份隔离生命周期', () => {
       );
     }
 
-    app = await mount(
+    await mount(
       <StrictMode>
         <Provider store={store}>
           <AuthProbe />
@@ -207,7 +196,7 @@ describe('冷启动聚合水合通道与身份隔离生命周期', () => {
       return <output>{authApi.authed ? 'admin' : 'guest'}</output>;
     }
 
-    app = await mount(
+    await mount(
       <Provider store={store}>
         <AuthProbe />
       </Provider>,
@@ -237,5 +226,31 @@ describe('冷启动聚合水合通道与身份隔离生命周期', () => {
 
     invalidateBootstrapChannel(store);
     expect(readBootstrapSnapshot(store, true)).toBeNull();
+  });
+
+  it('冷启动预取失败时自动回退到 /auth/me 确认登录身份', async () => {
+    const store = createStore();
+    vi.mocked(api.getBootstrap).mockRejectedValueOnce(new Error('bootstrap 503'));
+    vi.mocked(api.me).mockResolvedValueOnce({ ok: true });
+
+    startBootstrapPrefetch(store);
+
+    let authState!: ReturnType<typeof useAuth>;
+    function AuthProbe() {
+      authState = useAuth();
+      return (
+        <output>{authState.loading ? 'loading' : authState.authed ? 'admin' : 'guest'}</output>
+      );
+    }
+
+    await mount(
+      <Provider store={store}>
+        <AuthProbe />
+      </Provider>,
+    );
+
+    expect(api.me).toHaveBeenCalledOnce();
+    expect(authState.loading).toBe(false);
+    expect(authState.authed).toBe(true);
   });
 });

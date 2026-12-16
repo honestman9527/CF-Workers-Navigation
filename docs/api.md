@@ -1,96 +1,84 @@
-# API 与权限
+# API 与契约
 
-## 基础规则
+## 协议、认证与安全
 
-业务 API 前缀为 `/api/v1`。未版本化的 `/api/*` 不提供业务路由；未知 API 路径返回 JSON 404。`GET /health` 返回 `{ "ok": true }`。
+- **前缀与探针**：业务路由统一在 `/api/v1` 下，未知 API 路径返回 JSON 404；`GET /health` 返回 `{ "ok": true }`。
+- **管理员认证**：除公开读取、公开图标代理与登录/登出外均需认证。
+  - 浏览器：`HttpOnly; Path=/; SameSite=Lax` Cookie（HTTPS 下为 `__Host-nav_session; Secure`，本地 HTTP 为 `nav_session`），状态变更校验 `Origin` / `Sec-Fetch-Site` 同源 CSRF。
+  - 自动化客户端：`Authorization: Bearer <ADMIN_PASSWORD>`。
+  - 会话最长 30 天；`SESSION_SECRET` 签名会话与图标 URL（未设时回退 `ADMIN_PASSWORD`，生产应分开配置）；未配置有效管理员密码时返回 500。
+- **限流**：登录与错误 Bearer 共享 `AUTH_RATE_LIMITER`（按站点、IP 与 Cloudflare 位置，每 60 秒最多 10 次失败，超限返回 `429 rate_limited` 与 `Retry-After`）。
+- **通用约束**：状态变更需 `Content-Type: application/json`（导入与空请求体除外）；除图标代理外响应头为 `Cache-Control: private, no-store`；仅接受无控制字符的 HTTP/HTTPS URL（≤2048 字符），标题 ≤200 字符，描述 ≤2000 字符。
 
-除公开读取、公开图标代理和登录/登出外，接口需要管理员认证。浏览器使用 `HttpOnly` Cookie，属性为 `Path=/; SameSite=Lax`；HTTPS 下使用 `__Host-nav_session` 和 `Secure`，本地 HTTP 使用 `nav_session`。服务端兼容旧版 `nav_session`，登出时清除两种 Cookie。状态变更请求通过 `Origin` 和 `Sec-Fetch-Site` 执行同源 CSRF 检查。自动化客户端可使用 `Authorization: Bearer <ADMIN_PASSWORD>`。
+## 路由总表
 
-会话最长 30 天。`SESSION_SECRET` 用于签名会话和图标代理 URL，未设置时会回退使用 `ADMIN_PASSWORD`；部署时应分别配置。未配置有效管理员密码时，登录和 Bearer 认证返回 500 并拒绝请求。
+以下路径均带 `/api/v1` 前缀：
 
-登录和错误 Bearer 尝试共享 `AUTH_RATE_LIMITER`。每个站点、客户端 IP 和 Cloudflare 位置每 60 秒最多允许 10 次失败尝试；超限后锁定 60 秒并返回 `429 rate_limited` 与 `Retry-After`。这是位置级最终一致限制，不是精确的跨区域全局额度。
-
-状态变更请求通常要求 `Content-Type: application/json`；导入接口和空正文请求例外。除图标代理外，API 响应均为 `Cache-Control: private, no-store`。响应包含请求 ID、内容类型嗅探保护、禁止嵌入框架和 no-referrer 安全头。导出文件使用 sandbox CSP。
-
-输入网址只接受无控制字符的 HTTP/HTTPS URL，长度最多 2048 字符；书签标题最多 200 字符，描述最多 2000 字符。非法游标返回 `400 validation_error`。普通书签保存和标签合并、删除按操作原子提交；导入可部分写入，见[导入与导出](import-export.md#导入)。
-
-## 路由
-
-下表路径均带 `/api/v1` 前缀。
-
-| 资源 | 方法与路径                                                                                                         | 用途                                       |
+| 资源 | 路由                                                                                                               | 用途                                       |
 | ---- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
-| 首屏 | `GET /bootstrap`                                                                                                   | 聚合认证态、公开设置、分类、标签和首屏分组 |
-| 书签 | `GET /bookmarks`、`GET /bookmarks/search`                                                                          | 列表、筛选、分页和全文搜索                 |
-| 书签 | `POST /bookmarks`、`GET /bookmarks/:id`、`PUT /bookmarks/:id`                                                      | 新建、读取和更新                           |
-| 书签 | `POST /bookmarks/:id/copy`、`POST /bookmarks/reorder`                                                              | 复制和排序                                 |
-| 书签 | `POST /bookmarks/:id/archive`、`POST /bookmarks/:id/restore`                                                       | 归档和恢复                                 |
-| 书签 | `DELETE /bookmarks/:id`、`DELETE /bookmarks/:id/permanent`                                                         | 移入回收站和永久删除                       |
-| 书签 | `GET /bookmarks/metadata`、`GET /bookmarks/favicon`                                                                | 获取网页元数据和图标                       |
+| 首屏 | `GET /bootstrap`                                                                                                   | 聚合认证态、公开设置、分类、标签与首屏分组 |
+| 书签 | `GET /bookmarks`、`GET /bookmarks/search`                                                                          | 列表筛选、分页与全文搜索                   |
+| 书签 | `POST /bookmarks`、`GET /bookmarks/:id`、`PUT /bookmarks/:id`                                                      | 创建、详情与更新                           |
+| 书签 | `POST /bookmarks/:id/copy`、`POST /bookmarks/reorder`                                                              | 复制与同分类排序                           |
+| 书签 | `POST /bookmarks/:id/archive`、`POST /bookmarks/:id/restore`                                                       | 归档与恢复                                 |
+| 书签 | `DELETE /bookmarks/:id`、`DELETE /bookmarks/:id/permanent`                                                         | 移入回收站与永久删除                       |
+| 书签 | `GET /bookmarks/metadata`、`GET /bookmarks/favicon`                                                                | 抓取网页元数据与解析图标                   |
 | 图标 | `GET /icons/proxy`                                                                                                 | 签名图标代理                               |
-| 分类 | `GET /categories`、`POST /categories`、`PUT /categories/:id`、`DELETE /categories/:id`、`POST /categories/reorder` | 查询、维护和排序                           |
-| 标签 | `GET /tags`、`POST /tags`、`PUT /tags/:id`、`DELETE /tags/:id`、`POST /tags/:id/merge`                             | 查询、维护和合并                           |
-| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`                                                            | 登录、登出和检查会话                       |
+| 分类 | `GET /categories`、`POST /categories`、`PUT /categories/:id`、`DELETE /categories/:id`、`POST /categories/reorder` | 分类维护与同层排序                         |
+| 标签 | `GET /tags`、`POST /tags`、`PUT /tags/:id`、`DELETE /tags/:id`、`POST /tags/:id/merge`                             | 标签维护与合并                             |
+| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`                                                            | 登录、登出与会话检查                       |
 | 管理 | `GET /admin/stats`                                                                                                 | 管理统计                                   |
-| 设置 | `GET /settings/public`、`GET /settings`、`PUT /settings`                                                           | 读取公开或完整设置、更新设置               |
-| 传输 | `GET /transfer/export/prepare`、`GET /transfer/export`、`POST /transfer/import`                                    | 检查并执行导入导出                         |
-
-导入成功返回 `ImportSummary`，包含新增、跳过、更新数量、提升的分类数和错误数。分类提升数量不是错误。导入契约见[导入与导出](import-export.md)。
-
-## 分类与书签约束
-
-分类最多两层。禁止在二级下创建或移动分类，也禁止把含子分类的一级分类移到其他一级下。内置「常用」分类可编辑和排序，但不能删除或变成子分类。约束同时由服务端和数据库触发器保护。
-
-同一分类内或未分类区内不能存在重复的未删除 URL；不同分类可保存相同 URL。冲突返回 `409 conflict`。复制书签时，若源书签因私有祖先而受保护，目标副本保持私有。
-
-分类与书签排序单次最多 500 个 ID，ID 必须唯一、存在且属于同一父分类或同一书签分类。无效输入不会留下部分排序。查询预算见[数据库与迁移](database.md#d1-查询预算)。
-
-网页元数据抓取最多 8 秒、5 次重定向和 512 KiB 实际读取。每一跳都会拦截环回、私网、链路本地、CGNAT、云元数据和本地域名；声明超过 5 MiB 的响应直接拒收。失败时返回部分主机名与可用图标，并标记 `partial: true`。
-
-## 公开访问
-
-访客可读取首屏、活动且可见的书签、分类、标签、公开设置和有效签名的公开图标。归档、回收站和全部状态视图需要管理员身份。访客不能通过详情接口读取私有或非活动书签。
-
-签名图标 URL 包含访问范围、目标和代理模板版本摘要。公开图标支持浏览器与 Cloudflare 边缘缓存；私有图标要求管理员身份，且不进入共享边缘缓存。上游失败的图标以 404 负缓存一小时；SVG 附加 sandbox CSP。
-
-`GET /bootstrap` 返回当前认证状态、公开设置、可见分类/标签和首屏数据。登录态额外返回新建默认权限。它支持 `category`、`q`、`tag`、`untagged` 和 `mode` 参数。`X-Nav-Authenticated` 响应头表示当前请求是否已认证。
+| 设置 | `GET /settings/public`、`GET /settings`、`PUT /settings`                                                           | 公开/完整设置读写                          |
+| 传输 | `GET /transfer/export/prepare`、`GET /transfer/export`、`POST /transfer/import`                                    | 导入导出检查与执行                         |
 
 ## 列表与搜索参数
 
-`GET /bookmarks` 和 `GET /bookmarks/search` 支持以下参数。
+适用于 `GET /bookmarks` 与 `GET /bookmarks/search`：
 
-| 参数           | 行为                                                                   |
-| -------------- | ---------------------------------------------------------------------- |
-| `q`            | 搜索必填，长度 1–100，匹配标题、描述和 URL                             |
-| `view`         | `active`、`archive`、`trash` 或 `all`，默认 `active`；非活动视图需认证 |
-| `category`     | 分类 slug，默认包含后代；`uncategorized` 表示未分类                    |
-| `categoryOnly` | 为 `true`/`1` 时只查直属书签                                           |
-| `tag`          | 标签 slug，可与其他筛选组合                                            |
-| `untagged`     | 为 `true`/`1` 时仅查无标签书签                                         |
-| `limit`        | 每页 1–100 条，默认 24                                                 |
-| `cursor`       | 不透明游标；不提供 `offset` 时用于连续翻页                             |
-| `offset`       | 0–100000；提供后返回 `total`，并关闭游标分页                           |
+| 参数           | 说明                                                                  |
+| -------------- | --------------------------------------------------------------------- |
+| `q`            | 搜索必填（1–100 字符），匹配标题、描述与 URL                          |
+| `view`         | `active`（默认）、`archive`、`trash`、`all`；非 `active` 需管理员认证 |
+| `category`     | 分类 slug（默认含子分类）；`uncategorized` 表示未分类                 |
+| `categoryOnly` | `true`/`1` 时仅查直属书签                                             |
+| `tag`          | 标签 slug，可组合筛选；同时存在时优先于 `untagged`                    |
+| `untagged`     | `true`/`1` 时仅查无标签书签                                           |
+| `limit`        | 每页 1–100，默认 24                                                   |
+| `cursor`       | 不透明游标（未传 `offset` 时启用，返回 `items` + `nextCursor`）       |
+| `offset`       | 0–100000（启用页码分页，额外返回 `total`，关闭游标）                  |
 
-单分类直属列表和未分类列表按手工顺序排列；其他列表按创建时间倒序，搜索按相关度排序。游标模式返回 `items` 和 `nextCursor`，不计算总数；页码模式还返回 `total`。
+单分类直属与未分类列表按手工 `sortOrder` 排序，其余列表按创建时间倒序，搜索按相关度排序。`GET /bootstrap` 另接受 `mode`（`site`/`web`），并返回 `X-Nav-Authenticated` 响应头。
 
-`engine` 是前端状态。列表和搜索 API 不接受 `mode`，只有 `/bootstrap` 接受它来决定首屏内容。网页 URL 和旧入口规则见[使用与本地开发](usage.md#搜索与链接兼容)。
+## 关键资源约束
+
+- **分类与书签**：分类最多 2 层，内置「常用」不可删或降级；同分类/未分类区内未删除 URL 冲突返回 `409 conflict`；排序单次最多 500 个同父/同分类唯一 ID。
+- **网页元数据抓取**：单次最多 8 秒、5 跳重定向、512 KiB 实际读取（声明 >5 MiB 直接拒收），每跳拦截私网/环回/链路本地/云元数据地址；失败降级返回 `partial: true`。
+- **公开访问与图标代理**：访客仅可见公开且活动内容，无法通过详情接口访问私有或非活动书签；公开图标支持边缘缓存，上游失败以 404 负缓存 1 小时，私有图标需认证且不入共享缓存，SVG 附加 sandbox CSP。
+
+## 导入导出契约
+
+| 格式                   | 保留字段                                           | 适用场景     |
+| ---------------------- | -------------------------------------------------- | ------------ |
+| JSON v2                | 分类、权限、书签、标签、排序、归档与回收站状态     | 完整备份迁移 |
+| Netscape Bookmark HTML | 分类层级、顺序、标题、URL 及可用图标/添加时间/描述 | 浏览器互通   |
+
+- **请求限制与解析**：`POST /transfer/import` 支持 `format=json|html|auto`，实际读取上限 10 MiB（超限返回 `413 too_large`）。JSON 兼容 v2/v1（旧嵌套树不支持）；写入前校验全部引用与分类循环（非法返回 400 且零写入）。
+- **分类合并与权限**：按 `slug` 合并已有分类（不覆盖目标已有层级/权限）；内置「常用」按 `systemKey: "common"` 映射；新建 3+ 层分类自动提升到二级并固化必要的私有权限（`ImportSummary.categoriesFlattened` 计数）。无权限字段的旧备份默认导入为私有。
+- **冲突策略**：`skip`（默认）与 `create` 跳过已匹配记录；`update` 更新匹配记录（保留 URL 与添加时间，HTML 更新时保留目标已有标签与归档态）。活动/归档按「目标分类 + 规范化 URL」匹配；回收站按「规范化 URL + 添加时间 + 删除时间」匹配。
+- **写入语义**：按批次写入，非整文件原子事务；中途失败可能残留已提交批次，可用 `skip` 重试补齐。导出文件包含私有数据且响应头带 sandbox CSP。
 
 ## 错误响应
 
-错误结构如下，客户端应根据 HTTP 状态和 `error.code` 处理。
+统一返回 `{ "error": { "code": "...", "message": "..." } }`：
 
-```json
-{ "error": { "code": "unauthorized", "message": "Authentication required" } }
-```
-
-| 状态 | 错误码             | 建议处理                       |
-| ---- | ------------------ | ------------------------------ |
-| 400  | `validation_error` | 修正字段、签名或导入引用       |
-| 401  | `unauthorized`     | 重新认证                       |
-| 403  | `forbidden`        | 检查 CSRF 或资源权限           |
-| 404  | `not_found`        | 刷新列表并确认资源 ID          |
-| 409  | `conflict`         | 处理重复 URL、分类或标签       |
-| 413  | `too_large`        | 将导入文件缩小到 10 MiB 内     |
-| 415  | `validation_error` | 为请求添加 JSON Content-Type   |
-| 429  | `rate_limited`     | 等待 `Retry-After` 指定时间    |
-| 500  | `internal_error`   | 检查日志；导入可能已有部分写入 |
+| HTTP | `error.code`       | 含义                             |
+| ---- | ------------------ | -------------------------------- |
+| 400  | `validation_error` | 参数、游标、签名或导入引用非法   |
+| 401  | `unauthorized`     | 未登录或会话/Token 无效          |
+| 403  | `forbidden`        | CSRF 校验失败或无权限            |
+| 404  | `not_found`        | 资源不存在或不可见               |
+| 409  | `conflict`         | URL、分类或标签冲突              |
+| 413  | `too_large`        | 导入正文超过 10 MiB              |
+| 415  | `validation_error` | 缺少 JSON `Content-Type`         |
+| 429  | `rate_limited`     | 触发登录限流（看 `Retry-After`） |
+| 500  | `internal_error`   | 服务端异常或管理员密码未配置     |

@@ -1,9 +1,8 @@
-// @vitest-environment jsdom
 import type { PublicSettings } from '@shared/api/types';
 
 import { Provider, createStore } from 'jotai';
 import { act } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
 import { updateSettingsCacheAtom } from '@/features/settings/store';
@@ -11,10 +10,13 @@ import { useSettings } from '@/hooks/useSettings';
 
 import { buttonWithText, click, mount } from '../../render';
 
-vi.mock('@/api/client', () => ({
-  api: { getPublicSettings: vi.fn() },
-  ApiError: class extends Error {},
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: { getPublicSettings: vi.fn() },
+    ApiError,
+  };
+});
 
 const settings: PublicSettings = {
   searchEngines: [],
@@ -24,7 +26,6 @@ const settings: PublicSettings = {
 };
 let app: Awaited<ReturnType<typeof mount>>;
 beforeEach(() => vi.clearAllMocks());
-afterEach(async () => app?.cleanup());
 
 function Consumer({ label }: { label: string }) {
   const { settings, error, loading, retry } = useSettings();

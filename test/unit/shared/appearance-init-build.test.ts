@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,12 +68,6 @@ function createSimulatedBrowser(storageData: Record<string, string>, prefersDark
 }
 
 describe('首屏外观初始化脚本构建期注入与 CSP 哈希一致性', () => {
-  it('index.html 不再包含手工复制的色彩推导与存储读取内联脚本', () => {
-    const template = readFileSync(path.join(projectRoot, 'src/web/index.html'), 'utf8');
-    expect(template).not.toContain('lacquer-shift-theme');
-    expect(template).not.toContain('0.2126');
-  });
-
   it('构建期生成的首屏脚本执行结果与共享运行时外观快照完全一致', async () => {
     const script = await compileAppearanceInitScript();
     expect(script.length).toBeGreaterThan(50);

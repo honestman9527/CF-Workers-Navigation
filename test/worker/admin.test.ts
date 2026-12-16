@@ -1,45 +1,47 @@
 import type { AdminStats } from '../../src/shared/api/types';
 
-import { exports } from 'cloudflare:workers';
-import { describe, expect, it } from 'vitest';
+import { env, exports } from 'cloudflare:workers';
+import { drizzle } from 'drizzle-orm/d1';
+import { beforeEach, describe, expect, it } from 'vitest';
 
-const API = 'https://example.com/api/v1';
-const adminHeaders = { Authorization: 'Bearer dev-password', 'Content-Type': 'application/json' };
+import { getAdminStats } from '../../src/worker/services/admin';
+import {
+  adminHeaders,
+  apiFetch,
+  apiJson,
+  createBookmark,
+  createCategory,
+  createTag,
+  resetDatabase,
+} from './_helpers';
 
-describe('admin api', () => {
-  it('requires auth for overview stats', async () => {
-    const response = await exports.default.fetch(`${API}/admin/stats`);
-    expect(response.status).toBe(401);
+describe('health and global security headers', () => {
+  it('returns ok with defensive headers on /health', async () => {
+    const response = await exports.default.fetch('https://example.com/health');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(await response.json()).toEqual({ ok: true });
   });
 
+  it('keeps API authentication errors uncacheable and protected from framing', async () => {
+    const response = await apiFetch('/admin/stats');
+    expect(response.status).toBe(401);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+  });
+});
+
+describe('admin api', () => {
+  beforeEach(() => resetDatabase());
+
   it('reports accurate overview counts across bookmark states', async () => {
-    const createBookmark = async (input: Record<string, unknown>) => {
-      const response = await exports.default.fetch(`${API}/bookmarks`, {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify(input),
-      });
-      expect(response.status).toBe(201);
-      return response.json<{ id: number }>();
-    };
+    const category = await createCategory({ name: '统计分类' });
+    await createTag('统计标签');
 
-    const category = await (
-      await exports.default.fetch(`${API}/categories`, {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({ name: '统计分类' }),
-      })
-    ).json<{ id: number }>();
-
-    const tag = await (
-      await exports.default.fetch(`${API}/tags`, {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({ name: '统计标签' }),
-      })
-    ).json<{ id: number }>();
-
-    const active = await createBookmark({
+    await createBookmark({
       title: 'Active',
       url: 'https://stats-active.example.com',
       categoryId: category.id,
@@ -51,20 +53,16 @@ describe('admin api', () => {
     });
     const trash = await createBookmark({ title: 'Trash', url: 'https://stats-trash.example.com' });
 
-    await exports.default.fetch(`${API}/bookmarks/${archived.id}/archive`, {
+    await apiFetch(`/bookmarks/${archived.id}/archive`, {
       method: 'POST',
       headers: adminHeaders,
     });
-    await exports.default.fetch(`${API}/bookmarks/${trash.id}`, {
+    await apiFetch(`/bookmarks/${trash.id}`, {
       method: 'DELETE',
       headers: adminHeaders,
     });
 
-    const response = await exports.default.fetch(`${API}/admin/stats`, {
-      headers: adminHeaders,
-    });
-    expect(response.status).toBe(200);
-    const stats = await response.json<AdminStats>();
+    const stats = await apiJson<AdminStats>('/admin/stats', { headers: adminHeaders });
 
     expect(stats.bookmarks.total).toBe(4);
     expect(stats.bookmarks.active).toBe(2);
@@ -72,7 +70,19 @@ describe('admin api', () => {
     expect(stats.bookmarks.trash).toBe(1);
     expect(stats.categories).toBe(2);
     expect(stats.tags).toBe(1);
-    expect(active.id).toBeGreaterThan(0);
-    expect(tag.id).toBeGreaterThan(0);
+  });
+
+  it('fetches admin stats in a single SQL query', async () => {
+    const queries: string[] = [];
+    const db = drizzle(env.DB, {
+      logger: {
+        logQuery(query) {
+          queries.push(query);
+        },
+      },
+    });
+    const stats = await getAdminStats(db);
+    expect(stats.bookmarks.total).toBe(0);
+    expect(queries).toHaveLength(1);
   });
 });

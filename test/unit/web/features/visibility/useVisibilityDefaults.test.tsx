@@ -1,10 +1,8 @@
-// @vitest-environment jsdom
 import type { Settings } from '@shared/api/types';
 
 import { createStore, Provider } from 'jotai';
-import { act, useEffect } from 'react';
-import { createRoot } from 'react-dom/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { act, useEffect, useState } from 'react';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import { api } from '@/api/client';
 import {
@@ -12,9 +10,15 @@ import {
   useVisibilityDefaults,
 } from '@/features/visibility/useVisibilityDefaults';
 
-vi.mock('@/api/client', () => ({
-  api: { getSettings: vi.fn() },
-}));
+import { mount } from '../../render';
+
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: { getSettings: vi.fn() },
+    ApiError,
+  };
+});
 
 const sampleSettings: Settings = {
   defaultCategoryVisibility: 'private',
@@ -27,11 +31,7 @@ const sampleSettings: Settings = {
   backgroundImageEnabled: false,
 };
 
-let cleanup: (() => Promise<void>) | undefined;
-
-afterEach(async () => {
-  await cleanup?.();
-  cleanup = undefined;
+beforeEach(() => {
   vi.clearAllMocks();
 });
 
@@ -44,28 +44,24 @@ function Probe({ onReady }: { onReady: (visibility?: string) => void }) {
 }
 
 it('跨弹窗复用默认权限缓存，仅在清空缓存后重新请求', async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.mocked(api.getSettings).mockResolvedValue(sampleSettings);
   const store = createStore();
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
-  cleanup = async () => {
-    await act(() => root.unmount());
-    container.remove();
-  };
-
   const first = vi.fn();
   const second = vi.fn();
+  let remountProbe!: () => void;
 
-  await act(async () => {
-    root.render(
+  function Host() {
+    const [tick, setTick] = useState(0);
+    remountProbe = () => setTick((v) => v + 1);
+    return (
       <Provider store={store}>
-        <Probe onReady={first} />
-        <Probe onReady={second} />
-      </Provider>,
+        <Probe key={tick} onReady={first} />
+        {tick === 0 ? <Probe onReady={second} /> : null}
+      </Provider>
     );
-  });
+  }
+
+  await mount(<Host />);
 
   expect(api.getSettings).toHaveBeenCalledOnce();
   expect(first).toHaveBeenLastCalledWith('private');
@@ -73,14 +69,7 @@ it('跨弹窗复用默认权限缓存，仅在清空缓存后重新请求', asyn
 
   await act(async () => {
     store.set(clearVisibilityDefaultsCacheAtom);
-  });
-
-  await act(async () => {
-    root.render(
-      <Provider store={store}>
-        <Probe onReady={first} />
-      </Provider>,
-    );
+    remountProbe();
   });
 
   expect(api.getSettings).toHaveBeenCalledTimes(2);

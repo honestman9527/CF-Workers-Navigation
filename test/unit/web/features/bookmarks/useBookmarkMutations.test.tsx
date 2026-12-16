@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import type { Bookmark, BookmarkInput } from '@shared/api/types';
 
 import { act } from 'react';
@@ -10,17 +9,21 @@ import { useBookmarkMutations } from '@/features/bookmarks/useBookmarkMutations'
 
 import { mount } from '../../render';
 
-vi.mock('@/api/client', () => ({
-  api: {
-    createBookmark: vi.fn(),
-    updateBookmark: vi.fn(),
-    copyBookmark: vi.fn(),
-    archiveBookmark: vi.fn(),
-    restoreBookmark: vi.fn(),
-    deleteBookmark: vi.fn(),
-    permanentDeleteBookmark: vi.fn(),
-  },
-}));
+vi.mock('@/api/client', async () => {
+  const { ApiError } = await import('@shared/api/client');
+  return {
+    api: {
+      createBookmark: vi.fn(),
+      updateBookmark: vi.fn(),
+      copyBookmark: vi.fn(),
+      archiveBookmark: vi.fn(),
+      restoreBookmark: vi.fn(),
+      deleteBookmark: vi.fn(),
+      permanentDeleteBookmark: vi.fn(),
+    },
+    ApiError,
+  };
+});
 
 const bookmark: Bookmark = {
   id: 1,
@@ -344,4 +347,37 @@ it('不同书签仍可同时写入', async () => {
       await copying;
     });
   }
+});
+
+it('同一书签复制提交期间禁止重复调用，失败后释放锁并允许重试', async () => {
+  let reject!: (error: Error) => void;
+  vi.mocked(api.copyBookmark).mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  app = await mount(<Harness />);
+  let pending!: Promise<boolean>;
+  await act(() => {
+    pending = current.copyToCategory(bookmark, 10);
+  });
+  expect(current.pendingIds.has(1)).toBe(true);
+  await act(async () => {
+    expect(await current.copyToCategory(bookmark, 10)).toBe(false);
+  });
+  expect(api.copyBookmark).toHaveBeenCalledOnce();
+  expect(effects.onError).toHaveBeenLastCalledWith('该书签正在处理中，请稍后重试');
+  await act(async () => {
+    reject(new Error('失败'));
+    await pending;
+  });
+  expect(current.pendingIds.has(1)).toBe(false);
+  expect(effects.onError).toHaveBeenCalledWith('失败');
+  vi.mocked(api.copyBookmark).mockResolvedValueOnce(copiedBookmark);
+  await act(async () => {
+    expect(await current.copyToCategory(bookmark, 10)).toBe(true);
+  });
+  expect(api.copyBookmark).toHaveBeenCalledTimes(2);
+  expect(current.pendingIds.has(1)).toBe(false);
 });
