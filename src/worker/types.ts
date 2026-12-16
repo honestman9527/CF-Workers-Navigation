@@ -14,6 +14,7 @@ export type Variables = {
   requestId: string;
   authed: boolean;
   authMethod: AuthMethod;
+  sessionId?: string;
   db: Db;
   iconSigner: IconProxySigner;
 };

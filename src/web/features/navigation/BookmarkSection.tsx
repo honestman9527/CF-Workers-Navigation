@@ -701,8 +701,15 @@ export function FeedContent({
       ) : null}
       {feed.loadingMore && !feed.error ? (
         <p role="status" className="mt-4 text-center text-xs text-muted-foreground">
-          正在加载其余网站…
+          正在加载更多网站…
         </p>
+      ) : null}
+      {feed.nextCursor && !feed.loadingMore && !feed.error ? (
+        <div className="mt-4 flex justify-center">
+          <FrontButton tone="subtle" onClick={feed.loadMore}>
+            加载更多网站
+          </FrontButton>
+        </div>
       ) : null}
     </div>
   );

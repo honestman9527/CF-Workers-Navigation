@@ -145,3 +145,19 @@ export const settings = sqliteTable('settings', {
     .notNull()
     .default(sql`CURRENT_TIMESTAMP`),
 });
+
+export const authSessions = sqliteTable(
+  'auth_sessions',
+  {
+    id: text('id').primaryKey(),
+    tokenHash: text('token_hash').notNull(),
+    userAgent: text('user_agent'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at').notNull(),
+    persistent: integer('persistent', { mode: 'boolean' }).notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex('auth_sessions_token_hash_idx').on(table.tokenHash),
+    index('auth_sessions_expires_at_idx').on(table.expiresAt),
+  ],
+);

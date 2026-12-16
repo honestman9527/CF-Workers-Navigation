@@ -22,7 +22,7 @@ vi.mock('@/api/client', async () => {
 
 const bookmark = (id: number) => ({ id, title: `网站${id}` }) as Bookmark;
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => vi.resetAllMocks());
 
 function Probe({
   coordinator,
@@ -42,6 +42,9 @@ function Probe({
   });
   return (
     <>
+      <button type="button" onClick={feed.loadMore}>
+        加载更多
+      </button>
       <button type="button" onClick={feed.retry}>
         重试
       </button>
@@ -62,7 +65,7 @@ function Probe({
   );
 }
 
-it('单批上限100条并自动连续拉取全部游标及去重，续拉失败保留内容并支持重试相同游标', async () => {
+it('单批上限100条，按需继续加载并去重，续拉失败保留内容并支持重试相同游标', async () => {
   vi.mocked(api.getBookmarks)
     .mockResolvedValueOnce({ items: [bookmark(1)], nextCursor: 'next' })
     .mockRejectedValueOnce(new Error('断网'))
@@ -73,6 +76,8 @@ it('单批上限100条并自动连续拉取全部游标及去重，续拉失败�
     expect.objectContaining({ category: 'one', limit: 100 }),
     expect.any(AbortSignal),
   );
+  expect(api.getBookmarks).toHaveBeenCalledTimes(1);
+  await click(buttonWithText(container, '加载更多'));
   expect(api.getBookmarks).toHaveBeenNthCalledWith(
     2,
     expect.objectContaining({ category: 'one', cursor: 'next', limit: 100 }),
@@ -123,6 +128,8 @@ it('返回失败缓存保留已加载项与错误不自动重发，重试继续�
     .mockResolvedValueOnce({ items: [bookmark(10)], nextCursor: null })
     .mockResolvedValueOnce({ items: [bookmark(30)], nextCursor: null });
   const { container } = await mount(<Probe />);
+  await click(buttonWithText(container, '加载更多'));
+  await click(buttonWithText(container, '加载更多'));
   expect(container.querySelector('output')?.textContent).toBe('网站1,网站2续拉失败');
   await click(buttonWithText(container, '切换'));
   const count = vi.mocked(api.getBookmarks).mock.calls.length;
@@ -141,7 +148,7 @@ it('返回失败缓存保留已加载项与错误不自动重发，重试继续�
   expect(container.querySelector('output')?.textContent).toBe('网站30');
 });
 
-it('取消未完成的自动续拉后返回原分类保留内容并自动续拉剩余游标，迟到响应不污染缓存', async () => {
+it('取消未完成的续拉后返回原分类保留内容，主动继续加载，迟到响应不污染缓存', async () => {
   let finish!: (value: BookmarkPage) => void;
   vi.mocked(api.getBookmarks)
     .mockResolvedValueOnce({ items: [bookmark(1)], nextCursor: 'next' })
@@ -154,11 +161,14 @@ it('取消未完成的自动续拉后返回原分类保留内容并自动续拉�
     .mockResolvedValueOnce({ items: [bookmark(20)], nextCursor: null })
     .mockResolvedValueOnce({ items: [bookmark(2)], nextCursor: null });
   const { container } = await mount(<Probe />);
+  await click(buttonWithText(container, '加载更多'));
   const signal = vi.mocked(api.getBookmarks).mock.calls[1][1]!;
   await click(buttonWithText(container, '切换'));
   expect(signal.aborted).toBe(true);
   await act(() => finish({ items: [bookmark(99)], nextCursor: 'bad' }));
   await click(buttonWithText(container, '返回'));
+  expect(container.querySelector('output')?.textContent).toBe('网站1');
+  await click(buttonWithText(container, '加载更多'));
   expect(api.getBookmarks).toHaveBeenLastCalledWith(
     expect.objectContaining({ cursor: 'next', limit: 100 }),
     expect.any(AbortSignal),
@@ -213,7 +223,7 @@ it('提交期间的旧读取采用已提交变更，之后的新读取接管数�
   expect(container.querySelector('output')?.textContent).toBe('服务端新值');
 });
 
-it('变更同步到已访问分类，自动续拉中的迟到数据不撤销变更', async () => {
+it('变更同步到已访问分类，续拉中的迟到数据不撤销变更', async () => {
   const coordinator = createBookmarkFeedCache();
   let finishFirstPage!: (value: BookmarkPage) => void;
   let finishSecondPage!: (value: BookmarkPage) => void;
@@ -233,11 +243,13 @@ it('变更同步到已访问分类，自动续拉中的迟到数据不撤销变�
         }),
     );
   const { container } = await mount(<Probe coordinator={coordinator} />);
+  await click(buttonWithText(container, '加载更多'));
   await click(buttonWithText(container, '切换'));
   await act(() => finishFirstPage({ items: [bookmark(99)], nextCursor: null }));
   await act(() => coordinator.apply({ ...bookmark(1), title: '已缓存变更' }));
   await click(buttonWithText(container, '返回'));
   expect(container.querySelector('output')?.textContent).toBe('已缓存变更');
+  await click(buttonWithText(container, '加载更多'));
   await act(() => {
     coordinator.apply({ ...bookmark(1), title: '最新首条' });
     coordinator.apply({ ...bookmark(2), title: '最新追加条目' });
@@ -246,11 +258,12 @@ it('变更同步到已访问分类，自动续拉中的迟到数据不撤销变�
   expect(container.querySelector('output')?.textContent).toBe('最新首条,最新追加条目');
 });
 
-it('服务端返回重复游标时自动停止拉取防止死循环', async () => {
+it('服务端返回重复游标时停止继续加载', async () => {
   vi.mocked(api.getBookmarks)
     .mockResolvedValueOnce({ items: [bookmark(1)], nextCursor: 'loop' })
     .mockResolvedValueOnce({ items: [bookmark(2)], nextCursor: 'loop' });
   const { container } = await mount(<Probe />);
+  await click(buttonWithText(container, '加载更多'));
   expect(api.getBookmarks).toHaveBeenCalledTimes(2);
   expect(container.querySelector('output')?.textContent).toBe('网站1,网站2');
 });

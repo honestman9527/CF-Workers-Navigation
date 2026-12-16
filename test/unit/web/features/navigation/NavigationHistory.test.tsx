@@ -104,6 +104,10 @@ it('真实Router前后退恢复单一分类与追加内容，不重复锚点跳�
       .querySelector('#section-category-tools')
       ?.querySelector('[aria-current="location"] h3')?.textContent,
   ).toBe('React');
+  expect(container.querySelector('#section-category-tools')?.textContent).not.toContain(
+    'react-105',
+  );
+  await click(buttonWithText(container, '加载更多网站'));
   expect(container.querySelector('#section-category-tools')?.textContent).toContain('react-105');
 
   Object.defineProperty(window, 'scrollY', { configurable: true, value: 720 });

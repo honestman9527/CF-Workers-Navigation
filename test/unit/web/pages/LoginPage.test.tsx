@@ -70,7 +70,7 @@ it('提交中禁用登录按钮，接口报错后展示错误并重新聚焦密�
   await fill(input, 'wrong-password');
   await click(submit);
 
-  expect(onSubmit).toHaveBeenCalledWith('wrong-password');
+  expect(onSubmit).toHaveBeenCalledWith('wrong-password', undefined);
   expect(submit.disabled).toBe(true);
   expect(submit.textContent?.trim()).toBe('登录中…');
 
@@ -81,4 +81,26 @@ it('提交中禁用登录按钮，接口报错后展示错误并重新聚焦密�
   expect(submit.disabled).toBe(false);
   expect(app.container.querySelector('[role="alert"]')?.textContent).toBe('密码错误');
   expect(document.activeElement).toBe(input);
+});
+
+it('默认不记住设备，勾选后可以选择 7 天或 30 天', async () => {
+  const onSubmit = vi.fn().mockResolvedValue(undefined);
+  app = await mount(<LoginPage onSubmit={onSubmit} />);
+  const remember = app.container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  expect(remember.checked).toBe(false);
+  expect(app.container.querySelector('[aria-label="记住时长"]')).toBeNull();
+  await fill(app.container.querySelector<HTMLInputElement>('#cabinet-password')!, 'password');
+  await click(remember);
+  await click(buttonWithText(app.container, '登录'));
+  expect(onSubmit).toHaveBeenLastCalledWith('password', 7);
+  const duration = app.container.querySelector<HTMLSelectElement>('[aria-label="记住时长"]')!;
+  await act(() => {
+    duration.value = '30';
+    duration.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(buttonWithText(app.container, '登录'));
+  expect(onSubmit).toHaveBeenLastCalledWith('password', 30);
+  await click(remember);
+  await click(buttonWithText(app.container, '登录'));
+  expect(onSubmit).toHaveBeenLastCalledWith('password', undefined);
 });

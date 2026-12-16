@@ -21,7 +21,13 @@ import { fill, mount } from '../../render';
 vi.mock('@/api/client', async () => {
   const { ApiError } = await import('@shared/api/client');
   return {
-    api: { getSettings: vi.fn(), updateSettings: vi.fn(), getPublicSettings: vi.fn() },
+    api: {
+      getSettings: vi.fn(),
+      updateSettings: vi.fn(),
+      getPublicSettings: vi.fn(),
+      getAuthSessions: vi.fn(),
+      revokeAuthSession: vi.fn(),
+    },
     ApiError,
   };
 });
@@ -59,6 +65,7 @@ async function changeById(container: HTMLElement, id: string, value: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.getSettings).mockResolvedValue(saved);
+  vi.mocked(api.getAuthSessions).mockResolvedValue([]);
 });
 
 async function renderSettings() {

@@ -57,6 +57,12 @@ export SITE_URL=https://nav.example
 node .github/scripts/deployment.mjs smoke
 ```
 
+## 登录会话升级
+
+本次升级需要先应用 `0009_revocable_auth_sessions.sql`，再发布代码。旧版签名 Cookie 会失效，管理员需重新登录。未勾选记住设备时使用会话 Cookie，浏览器的恢复会话功能可能保留它。服务端仍设定 7 天的有效期上限。设备列表记录尚未到期的会话，浏览器关闭不会主动通知服务器删除记录。
+
+公开响应的本地缓存最多保留 7 天、120 条且总响应体不超过 8 MiB。登录后的私有响应不写入本地缓存。离线展示要求至少完成一次在线访问和 Service Worker 安装；第一次访问时完全离线无法展示未缓存内容。数据在其他设备修改后，本机公开内存缓存最多延迟 60 秒更新，离线副本要等恢复网络重新读取后更新。
+
 ## GitHub Actions 自动部署
 
 - `.github/workflows/ci.yml` 在 push / PR 运行类型检查、`pnpm check`、部署脚本测试、Web 构建与 `wrangler deploy --dry-run`。

@@ -584,7 +584,7 @@ it('默认首页等待分类解析后加载内置常用，无可见分类时优�
   expect(app.container.querySelector('#section-uncategorized h2')?.textContent).toBe('未分类');
 });
 
-it('选择分类立即全量拉取全部分组，单组续拉失败保留已加载项并支持独立重试', async () => {
+it('选择分类先加载各分组首批，主动续拉失败保留已加载项并支持独立重试', async () => {
   let fail = true;
   vi.mocked(api.getBookmarks).mockImplementation(async (options) => {
     if (options?.category === '工具' || options?.category === '前端')
@@ -608,6 +608,8 @@ it('选择分类立即全量拉取全部分组，单组续拉失败保留已加�
   );
   expect(app.container.textContent).not.toContain('展开更多');
   const dev = app.container.querySelector('#section-category-开发') as HTMLElement;
+  expect(dev.textContent).not.toContain('开发续拉失败');
+  await click(buttonWithText(dev, '加载更多网站'));
   expect(dev.textContent).toContain('开发续拉失败');
   expect(dev.textContent).toContain('网站12');
   expect(app.container.querySelector('#section-category-React')?.textContent).toContain('网站15');

@@ -518,6 +518,7 @@ it('键盘排序多步预览后保存失败精确回滚，按 Escape 取消零�
           loaded: true,
           error: null,
           retry: vi.fn(),
+          loadMore: vi.fn(),
           setOrder(nextIds) {
             const map = new Map(items.map((item) => [item.id, item]));
             const next = nextIds.map((id) => map.get(id)!);
@@ -569,7 +570,7 @@ it('键盘排序多步预览后保存失败精确回滚，按 Escape 取消零�
   expect(domIds()).toEqual([1, 2, 3]);
 });
 
-it('冷启动预取快照首次挂载后直接命中分类、标签与书签流缓存，超百条分组自动续拉并即刻销毁快照', async () => {
+it('冷启动预取快照直接命中分类、标签与书签缓存，超百条分组按需续拉并销毁快照', async () => {
   const store = createStore();
   const firstBookmark = makeBookmark({ id: 101, title: 'Cloudflare Docs' });
   const secondBookmark = makeBookmark({ id: 102, title: '内部控制台' });
@@ -623,6 +624,10 @@ it('冷启动预取快照首次挂载后直接命中分类、标签与书签流�
 
   expect(api.getCategories).not.toHaveBeenCalled();
   expect(api.getTags).not.toHaveBeenCalled();
+  expect(api.getBookmarks).not.toHaveBeenCalled();
+  expect(container.textContent).toContain('Cloudflare Docs');
+  expect(container.textContent).not.toContain('内部控制台');
+  await click(buttonWithText(container, '加载更多网站'));
   expect(api.getBookmarks).toHaveBeenCalledTimes(1);
   expect(api.getBookmarks).toHaveBeenCalledWith(
     expect.objectContaining({ category: 'common', categoryOnly: true, cursor: 'page-2' }),

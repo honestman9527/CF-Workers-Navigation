@@ -1,9 +1,11 @@
 import type { ImportStrategy, ImportSummary } from '@shared/api/types';
 
-import { createApiClient, ApiError } from '@shared/api/client';
+import { createApiClient, ApiError, invalidateApiReadCaches } from '@shared/api/client';
 import { ENDPOINTS, buildQuery } from '@shared/api/endpoints';
 
-export { ApiError };
+import { publicResponseCache } from './offline-cache';
+
+export { ApiError, setApiCacheScope } from '@shared/api/client';
 
 const pendingRequests = new Set<AbortController>();
 export function invalidateApiRequests() {
@@ -12,6 +14,8 @@ export function invalidateApiRequests() {
 }
 
 const client = createApiClient({
+  cachePublicReads: true,
+  publicResponseCache,
   fetch: async (input, init) => {
     const controller = new AbortController();
     pendingRequests.add(controller);
@@ -91,6 +95,7 @@ export const api = {
           : null;
         if (xhr.status >= 200 && xhr.status < 300) {
           if (parsed && typeof parsed === 'object') {
+            invalidateApiReadCaches();
             resolve(parsed as ImportSummary);
             return;
           }

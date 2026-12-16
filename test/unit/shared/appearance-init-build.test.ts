@@ -135,6 +135,14 @@ describe('首屏外观初始化脚本构建期注入与 CSP 哈希一致性', ()
     const headersAsset = assets.find(
       (item) => item.type === 'asset' && item.fileName === '_headers',
     );
+    const workerAsset = assets.find((item) => item.type === 'asset' && item.fileName === 'sw.js');
+    expect(workerAsset?.type).toBe('asset');
+    const serviceWorker = workerAsset?.type === 'asset' ? String(workerAsset.source) : '';
+    expect(serviceWorker).not.toContain('__NAV_BUILD__');
+    expect(serviceWorker).not.toContain('__NAV_PRECACHE__');
+    for (const asset of assets.filter((item) => item.fileName.startsWith('assets/'))) {
+      expect(serviceWorker).toContain(`/${asset.fileName}`);
+    }
     expect(htmlAsset && htmlAsset.type === 'asset').toBe(true);
     expect(headersAsset && headersAsset.type === 'asset').toBe(true);
 

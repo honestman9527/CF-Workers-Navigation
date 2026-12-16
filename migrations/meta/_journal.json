@@ -64,6 +64,13 @@
       "when": 1796885642812,
       "tag": "0008_import_url_index",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797446400000,
+      "tag": "0009_revocable_auth_sessions",
+      "breakpoints": true
     }
   ]
 }

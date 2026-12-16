@@ -2,18 +2,25 @@ import type { Context } from 'hono';
 
 import type { AppEnv } from './types';
 
+import { and, eq, gt, lt } from 'drizzle-orm';
 import { createMiddleware } from 'hono/factory';
+import { sign, verify } from 'hono/jwt';
 
+import { getDb } from './db';
 import { jsonError } from './errors';
+import { authSessions } from './schema';
 
 export const HOST_SESSION_COOKIE = '__Host-nav_session';
 export const LEGACY_SESSION_COOKIE = 'nav_session';
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const SESSION_MAX_TTL_SECONDS = 60 * 60 * 24 * 30;
+const AUTH_SESSION_CACHE_TTL_MS = 30_000;
+const SESSION_CACHE_CAPACITY = 2048;
 const AUTH_LOCKOUT_TTL_SECONDS = 60;
 const MAX_LOCAL_LOCKOUTS = 2048;
-const SESSION_PAYLOAD_PATTERN = /^v1\.(\d+)$/;
 
 const localAuthLockouts = new Map<string, number>();
+const sessionCache = new Map<string, { until: number; expiresAt: number }>();
+let sessionCacheEpoch = 0;
 
 export type SessionSecretSource = Pick<AppEnv['Bindings'], 'ADMIN_PASSWORD' | 'SESSION_SECRET'>;
 
@@ -122,54 +129,121 @@ export async function hmacSignWithPurpose(
   return hmacSign(`${purpose}:${secret}`, payload, byteLength);
 }
 
-export async function createSessionToken(env: AppEnv['Bindings']) {
+async function hashSessionToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function cacheSession(id: string, expiresAt: number) {
+  if (sessionCache.size >= SESSION_CACHE_CAPACITY) {
+    const oldest = sessionCache.keys().next().value;
+    if (oldest !== undefined) sessionCache.delete(oldest);
+  }
+  sessionCache.set(id, { until: Date.now() + AUTH_SESSION_CACHE_TTL_MS, expiresAt });
+}
+
+export async function createSession(
+  env: AppEnv['Bindings'],
+  options: { rememberDays?: 7 | 30; userAgent?: string },
+) {
   const secret = sessionSecret(env);
   if (!secret) throw new Error('Missing session secret configuration');
-  const expiresAt = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-  const payload = `v1.${expiresAt}`;
-  const signature = await hmacSign(secret, payload);
-  return `${payload}.${signature}`;
+  const now = Math.floor(Date.now() / 1000);
+  const persistent = options.rememberDays !== undefined;
+  const ttlSeconds = (options.rememberDays ?? 7) * 24 * 60 * 60;
+  const expiresAt = now + Math.min(ttlSeconds, SESSION_MAX_TTL_SECONDS);
+  const id = crypto.randomUUID();
+  const token = await sign({ sub: id, jti: id, exp: expiresAt, iat: now }, secret, 'HS256');
+  const db = getDb(env);
+  await db.batch([
+    db.delete(authSessions).where(lt(authSessions.expiresAt, now)),
+    db.insert(authSessions).values({
+      id,
+      tokenHash: await hashSessionToken(token),
+      userAgent: options.userAgent?.slice(0, 512) ?? null,
+      createdAt: now,
+      expiresAt,
+      persistent,
+    }),
+  ]);
+  cacheSession(id, expiresAt);
+  return { token, id, persistent, ttlSeconds };
 }
 
-async function verifySessionToken(env: AppEnv['Bindings'], token: string) {
-  if (!getAdminPassword(env)) return false;
+async function verifySessionToken(env: AppEnv['Bindings'], token: string): Promise<string | null> {
+  if (!getAdminPassword(env)) return null;
   const secret = sessionSecret(env);
-  if (!secret) return false;
-
-  const lastDot = token.lastIndexOf('.');
-  if (lastDot <= 0) {
-    return false;
+  if (!secret) return null;
+  let payload;
+  try {
+    payload = await verify(token, secret, 'HS256');
+  } catch {
+    return null;
   }
-
-  const payload = token.slice(0, lastDot);
-  const signature = token.slice(lastDot + 1);
-  const payloadMatch = payload.match(SESSION_PAYLOAD_PATTERN);
-  if (!payloadMatch || !signature) {
-    return false;
-  }
-
-  const expected = await hmacSign(secret, payload);
-  if (signature.length !== expected.length || !(await timingSafeEqual(signature, expected))) {
-    return false;
-  }
-
-  const expiresAt = Number(payloadMatch[1]);
-  return Number.isSafeInteger(expiresAt) && expiresAt > Math.floor(Date.now() / 1000);
+  const id = typeof payload.sub === 'string' ? payload.sub : '';
+  const expiresAt = typeof payload.exp === 'number' ? payload.exp : 0;
+  const now = Math.floor(Date.now() / 1000);
+  if (!id || payload.jti !== id || expiresAt <= now) return null;
+  const cached = sessionCache.get(id);
+  if (cached && cached.until > Date.now() && cached.expiresAt > now) return id;
+  const epoch = sessionCacheEpoch;
+  const rows = await getDb(env)
+    .select({
+      id: authSessions.id,
+      tokenHash: authSessions.tokenHash,
+      expiresAt: authSessions.expiresAt,
+    })
+    .from(authSessions)
+    .where(and(eq(authSessions.id, id), gt(authSessions.expiresAt, now)))
+    .limit(1);
+  const row = rows[0];
+  if (!row || row.expiresAt !== expiresAt || row.tokenHash !== (await hashSessionToken(token)))
+    return null;
+  if (epoch !== sessionCacheEpoch) return null;
+  cacheSession(id, expiresAt);
+  return id;
 }
 
-export function sessionCookie(token: string, secure: boolean) {
+export function sessionCookie(
+  token: string,
+  secure: boolean,
+  persistent: boolean,
+  ttlSeconds: number,
+) {
   const cookieName = secure ? HOST_SESSION_COOKIE : LEGACY_SESSION_COOKIE;
-  const parts = [
-    `${cookieName}=${token}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${SESSION_TTL_SECONDS}`,
-  ];
+  const parts = [`${cookieName}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax'];
+  if (persistent) parts.push(`Max-Age=${ttlSeconds}`);
   if (secure) {
     parts.push('Secure');
   }
   return parts.join('; ');
+}
+
+export async function revokeSession(env: AppEnv['Bindings'], id: string | undefined) {
+  if (!id) return;
+  await getDb(env).delete(authSessions).where(eq(authSessions.id, id));
+  sessionCache.delete(id);
+  sessionCacheEpoch += 1;
+}
+
+export async function listSessions(env: AppEnv['Bindings'], currentId: string | undefined) {
+  const now = Math.floor(Date.now() / 1000);
+  const rows = await getDb(env)
+    .select({
+      id: authSessions.id,
+      userAgent: authSessions.userAgent,
+      createdAt: authSessions.createdAt,
+      expiresAt: authSessions.expiresAt,
+      persistent: authSessions.persistent,
+    })
+    .from(authSessions)
+    .where(gt(authSessions.expiresAt, now))
+    .orderBy(authSessions.createdAt);
+  return rows.map((row) => ({
+    ...row,
+    userAgent: row.userAgent ?? '',
+    current: row.id === currentId,
+  }));
 }
 
 export function clearSessionCookies(secure: boolean): string[] {
@@ -251,6 +325,8 @@ async function recordAuthLockout(c: Context<AppEnv>): Promise<void> {
 /** 测试辅助：清理当前 isolate 的认证锁定表。 */
 export function resetAuthLockoutsForTest() {
   localAuthLockouts.clear();
+  sessionCache.clear();
+  sessionCacheEpoch += 1;
 }
 
 function rateLimitResponse(c: Context<AppEnv>): Response {
@@ -274,21 +350,30 @@ export const authContext = createMiddleware<AppEnv>(async (c, next) => {
 
   const token = bearerToken(c.req.header('Authorization'));
   if (token !== undefined) {
+    if (await isAuthLocked(c)) {
+      return rateLimitResponse(c);
+    }
     const adminPassword = getAdminPassword(c.env);
     if (!adminPassword) {
       console.error({ event: 'auth-misconfigured', requestId: c.get('requestId') });
       return jsonError(c, 500, 'internal_error', 'Authentication is not configured');
     }
-    if (await isAuthLocked(c)) {
-      return rateLimitResponse(c);
+    if (await timingSafeEqual(token, adminPassword)) {
+      c.set('authed', true);
+      c.set('authMethod', 'bearer');
+      c.header('X-Nav-Authenticated', 'true');
+      await next();
+      return;
     }
-    if (!(await timingSafeEqual(token, adminPassword))) {
+    const sessionId = await verifySessionToken(c.env, token);
+    if (!sessionId) {
       const limited = await limitAuthAttempts(c);
       if (limited) return limited;
       return jsonError(c, 401, 'unauthorized', 'Invalid bearer token');
     }
     c.set('authed', true);
     c.set('authMethod', 'bearer');
+    c.set('sessionId', sessionId);
     c.header('X-Nav-Authenticated', 'true');
     await next();
     return;
@@ -298,9 +383,13 @@ export const authContext = createMiddleware<AppEnv>(async (c, next) => {
   const cookieToken =
     cookieValue(cookieHeader, HOST_SESSION_COOKIE) ??
     cookieValue(cookieHeader, LEGACY_SESSION_COOKIE);
-  if (cookieToken && (await verifySessionToken(c.env, cookieToken))) {
-    c.set('authed', true);
-    c.set('authMethod', 'cookie');
+  if (cookieToken) {
+    const sessionId = await verifySessionToken(c.env, cookieToken);
+    if (sessionId) {
+      c.set('authed', true);
+      c.set('authMethod', 'cookie');
+      c.set('sessionId', sessionId);
+    }
   }
 
   c.header('X-Nav-Authenticated', String(c.get('authed')));

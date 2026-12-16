@@ -5,11 +5,17 @@ import { ApiError } from '@/api/client';
 import { BrandIcon } from '@/features/layout/BrandIcon';
 import { FrontButton as Button, FrontInput as Input } from '@/features/navigation/controls';
 
-export function LoginPage({ onSubmit }: { onSubmit: (password: string) => Promise<void> }) {
+export function LoginPage({
+  onSubmit,
+}: {
+  onSubmit: (password: string, rememberDays?: 7 | 30) => Promise<void>;
+}) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [rememberDays, setRememberDays] = useState<7 | 30>(7);
   const passwordInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -32,7 +38,7 @@ export function LoginPage({ onSubmit }: { onSubmit: (password: string) => Promis
           setLoading(true);
           setError(null);
           try {
-            await onSubmit(password);
+            await onSubmit(password, remember ? rememberDays : undefined);
           } catch (caught) {
             setError(caught instanceof ApiError ? caught.message : '连接失败，请检查网络后重试');
             passwordInput.current?.focus();
@@ -91,6 +97,27 @@ export function LoginPage({ onSubmit }: { onSubmit: (password: string) => Promis
             </button>
           </div>
         </div>
+
+        <label className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(event) => setRemember(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          <span>记住此设备</span>
+          {remember ? (
+            <select
+              aria-label="记住时长"
+              value={rememberDays}
+              onChange={(event) => setRememberDays(Number(event.target.value) as 7 | 30)}
+              className="ml-auto rounded-md border border-border bg-background px-2 py-1 text-sm text-foreground"
+            >
+              <option value="7">7 天</option>
+              <option value="30">30 天</option>
+            </select>
+          ) : null}
+        </label>
 
         {error ? (
           <p id="cabinet-password-error" role="alert" className="mt-3 text-sm text-destructive">

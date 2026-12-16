@@ -109,6 +109,144 @@ describe('auth middleware', () => {
 });
 
 describe('auth api', () => {
+  it('caches session checks for at most 30 seconds and rejects expired JWTs', async () => {
+    const prepare = vi.fn((query: string) => workerEnv.DB.prepare(query));
+    const bindings = {
+      ...workerEnv,
+      DB: {
+        prepare,
+        batch: (statements: D1PreparedStatement[]) => workerEnv.DB.batch(statements),
+      } as unknown as D1Database,
+    };
+    const app = new Hono<AppEnv>();
+    app.use('*', authContext);
+    app.use('/auth/me', requireAuth);
+    app.route('/auth', authRoutes);
+    const now = Date.now();
+    const login = await app.request(
+      'https://example.com/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.104' },
+        body: JSON.stringify({ password: 'dev-password', rememberDays: 7 }),
+      },
+      bindings,
+    );
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+    prepare.mockClear();
+    for (let index = 0; index < 100; index += 1) {
+      expect(
+        (await app.request('/auth/me', { headers: { Cookie: cookie } }, bindings)).status,
+      ).toBe(200);
+    }
+    expect(prepare).not.toHaveBeenCalled();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 31_000);
+    expect((await app.request('/auth/me', { headers: { Cookie: cookie } }, bindings)).status).toBe(
+      200,
+    );
+    expect(prepare).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(now + 8 * 86400_000);
+    expect((await app.request('/auth/me', { headers: { Cookie: cookie } }, bindings)).status).toBe(
+      401,
+    );
+  });
+
+  it.each([undefined, 7, 30] as const)(
+    'issues revocable JWT sessions with rememberDays=%s',
+    async (rememberDays) => {
+      const login = await apiFetch('/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Test Browser',
+          'CF-Connecting-IP': `192.0.2.${rememberDays ?? 1}`,
+        },
+        body: JSON.stringify({ password: 'dev-password', rememberDays }),
+      });
+      expect(login.status).toBe(200);
+      const setCookie = login.headers.get('Set-Cookie')!;
+      const cookie = setCookie.split(';')[0];
+      expect(cookie.split('=')[1].split('.')).toHaveLength(3);
+      if (rememberDays) expect(setCookie).toContain(`Max-Age=${rememberDays * 86400}`);
+      else expect(setCookie).not.toContain('Max-Age');
+      const response = await apiFetch('/auth/sessions', { headers: { Cookie: cookie } });
+      expect(response.status).toBe(200);
+      const sessions =
+        await response.json<
+          Array<{ id: string; createdAt: number; expiresAt: number; persistent: boolean }>
+        >();
+      expect(sessions).toHaveLength(1);
+      expect(sessions[0]).toMatchObject({
+        userAgent: 'Test Browser',
+        current: true,
+        persistent: Boolean(rememberDays),
+      });
+      expect(sessions[0].expiresAt - sessions[0].createdAt).toBe((rememberDays ?? 7) * 86400);
+      expect(sessions[0]).not.toHaveProperty('tokenHash');
+      const revoked = await apiFetch(`/auth/sessions/${sessions[0].id}`, {
+        method: 'DELETE',
+        headers: { Cookie: cookie },
+      });
+      expect(revoked.status).toBe(204);
+      expect((await apiFetch('/auth/me', { headers: { Cookie: cookie } })).status).toBe(401);
+    },
+  );
+
+  it('lists separate logins, revokes one device and keeps the other session valid', async () => {
+    const login = async (userAgent: string) => {
+      const response = await apiFetch('/auth/login', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': userAgent,
+          'CF-Connecting-IP': userAgent === 'First' ? '192.0.2.101' : '192.0.2.102',
+        },
+        body: JSON.stringify({ password: 'dev-password', rememberDays: 7 }),
+      });
+      expect(response.status).toBe(200);
+      return response.headers.get('Set-Cookie')!.split(';')[0];
+    };
+    const first = await login('First');
+    const second = await login('Second');
+    const list = await apiFetch('/auth/sessions', { headers: { Cookie: second } });
+    const sessions = await list.json<Array<{ id: string; userAgent: string; current: boolean }>>();
+    expect(sessions).toHaveLength(2);
+    expect(sessions.find((session) => session.userAgent === 'Second')?.current).toBe(true);
+    const target = sessions.find((session) => session.userAgent === 'First')!;
+    expect(
+      (
+        await apiFetch(`/auth/sessions/${target.id}`, {
+          method: 'DELETE',
+          headers: { Cookie: second },
+        })
+      ).status,
+    ).toBe(204);
+    expect((await apiFetch('/auth/me', { headers: { Cookie: first } })).status).toBe(401);
+    expect((await apiFetch('/auth/me', { headers: { Cookie: second } })).status).toBe(200);
+    expect((await apiFetch('/auth/sessions')).status).toBe(401);
+    const logout = await apiFetch('/auth/logout', { method: 'POST', headers: { Cookie: second } });
+    expect(logout.status).toBe(200);
+    expect((await apiFetch('/auth/me', { headers: { Cookie: second } })).status).toBe(401);
+  });
+
+  it('rejects unsupported persistence durations and altered JWTs', async () => {
+    const invalid = await apiFetch('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'dev-password', rememberDays: 365 }),
+    });
+    expect(invalid.status).toBe(400);
+    const login = await apiFetch('/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '192.0.2.103' },
+      body: JSON.stringify({ password: 'dev-password' }),
+    });
+    const cookie = login.headers.get('Set-Cookie')!.split(';')[0];
+    const altered = cookie.slice(0, -6) + 'abcdef';
+    expect((await apiFetch('/auth/me', { headers: { Cookie: altered } })).status).toBe(401);
+  });
+
   it('returns a retryable 429 without setting a session when the login budget is exhausted', async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const app = new Hono<AppEnv>();

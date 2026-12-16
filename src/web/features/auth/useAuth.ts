@@ -13,6 +13,7 @@ import {
   setVisibilityDefaultsCacheAtom,
 } from '@/features/visibility/useVisibilityDefaults';
 import { clearIconFailureCache } from '@/lib/iconCache';
+import { setApiCacheScope } from '@shared/api/client';
 
 export function useAuth() {
   const [authed, setAuthed] = useState(false);
@@ -27,6 +28,7 @@ export function useAuth() {
   const transition = useCallback(
     (value: boolean) => {
       authRef.current = value;
+      setApiCacheScope(value ? 'admin' : 'public');
       generation.current += 1;
       invalidateApiRequests();
       clearIconFailureCache();
@@ -75,6 +77,7 @@ export function useAuth() {
             setVisibilityDefaultsCache(payload.visibilityDefaults);
           }
           authRef.current = payload.authed;
+          setApiCacheScope(payload.authed ? 'admin' : 'public');
           setAuthed(payload.authed);
           setLoading(false);
           return;
@@ -106,8 +109,8 @@ export function useAuth() {
   return {
     authed,
     loading,
-    async login(password: string) {
-      await api.login(password);
+    async login(password: string, rememberDays?: 7 | 30) {
+      await api.login(password, rememberDays ? { rememberDays } : undefined);
       transition(true);
     },
     async logout() {

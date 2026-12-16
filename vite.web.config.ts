@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -78,6 +79,12 @@ function staticHeaders(): Plugin {
       const html = bundle['index.html'];
       if (!html || html.type !== 'asset') throw new Error('Missing built index.html');
       const source = String(html.source);
+      const assets = Object.keys(bundle).filter((name) => name.startsWith('assets/'));
+      const buildId = createHash('sha256').update(source).digest('hex').slice(0, 16);
+      const serviceWorker = readFileSync(path.join(webRoot, 'service-worker.js'), 'utf8')
+        .replace('__NAV_BUILD__', buildId)
+        .replace('__NAV_PRECACHE__', JSON.stringify(['/', ...assets.map((name) => `/${name}`)]));
+      this.emitFile({ type: 'asset', fileName: 'sw.js', source: serviceWorker });
       const hashes = [
         ...source.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>([\s\S]*?)<\/script>/gi),
       ].map((match) => `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`);

@@ -16,6 +16,7 @@ export const authOnlyHeaders = {
 
 export async function resetDatabase(db: D1Database = env.DB) {
   await db.batch([
+    db.prepare('DELETE FROM auth_sessions'),
     db.prepare('DELETE FROM bookmark_tags'),
     db.prepare('DELETE FROM bookmarks'),
     db.prepare('DELETE FROM tags'),

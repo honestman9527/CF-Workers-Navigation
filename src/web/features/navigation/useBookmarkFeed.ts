@@ -13,8 +13,6 @@ import {
 } from './bookmarkFeedCache';
 
 const FULL_PAGE_LIMIT = 100;
-const MAX_AUTO_PAGES = 100;
-
 const empty = {
   items: [],
   nextCursor: null,
@@ -24,7 +22,7 @@ const empty = {
   error: null,
 };
 
-/** 当前范围的自动全量游标资源；最近访问范围可恢复，取消的响应不能写入缓存。 */
+/** 当前范围的按需游标资源；最近访问范围可恢复，取消的响应不能写入缓存。 */
 export function useBookmarkFeed({
   category,
   categoryOnly,
@@ -120,53 +118,34 @@ export function useBookmarkFeed({
         publish({ ...empty, key: seed.key, loading: true });
       }
 
-      const seenCursors = new Set<string>();
-      let cursor: string | undefined = isResume ? (seed.nextCursor ?? undefined) : undefined;
+      const cursor: string | undefined = isResume ? (seed.nextCursor ?? undefined) : undefined;
       let loaded = isResume;
 
       try {
-        for (let pageCount = 0; pageCount < MAX_AUTO_PAGES; pageCount += 1) {
+        const read = changes.beginRead(current.signal);
+        let page: Awaited<ReturnType<typeof request>>;
+        let reconciled: Bookmark[];
+        try {
+          page = await request(current.signal, cursor);
           if (current.signal.aborted) return;
-          if (cursor !== undefined) {
-            if (seenCursors.has(cursor)) break;
-            seenCursors.add(cursor);
-          }
-
-          const read = changes.beginRead(current.signal);
-          let page: Awaited<ReturnType<typeof request>>;
-          let reconciled: Bookmark[];
-          try {
-            page = await request(current.signal, cursor);
-            if (current.signal.aborted) return;
-            reconciled = read.reconcile(page.items);
-          } finally {
-            read.finish();
-          }
-
-          const latest = stateRef.current;
-          const existingIds = new Set(latest.items.map((item) => item.id));
-          const merged =
-            pageCount === 0 && !isResume
-              ? reconciled
-              : [...latest.items, ...reconciled.filter((item) => !existingIds.has(item.id))];
-          loaded = true;
-
-          const nextCursor =
-            page.nextCursor && !seenCursors.has(page.nextCursor) ? page.nextCursor : null;
-          const hasMore = Boolean(nextCursor && pageCount + 1 < MAX_AUTO_PAGES);
-          publish({
-            ...empty,
-            key: seed.key,
-            items: merged,
-            nextCursor: hasMore ? nextCursor : null,
-            loading: false,
-            loadingMore: hasMore,
-            loaded: true,
-            error: null,
-          });
-          if (!hasMore || !nextCursor) break;
-          cursor = nextCursor;
+          reconciled = read.reconcile(page.items);
+        } finally {
+          read.finish();
         }
+
+        const latest = stateRef.current;
+        const existingIds = new Set(latest.items.map((item) => item.id));
+        const merged = isResume
+          ? [...latest.items, ...reconciled.filter((item) => !existingIds.has(item.id))]
+          : reconciled;
+        loaded = true;
+        publish({
+          ...empty,
+          key: seed.key,
+          items: merged,
+          nextCursor: page.nextCursor !== cursor ? page.nextCursor : null,
+          loaded: true,
+        });
       } catch (error: unknown) {
         if (current.signal.aborted) return;
         if (error instanceof ApiError && error.status === 401) {
@@ -205,11 +184,7 @@ export function useBookmarkFeed({
     busy.current = false;
     const saved = cacheVisited ? changes.getSnapshot(scope) : undefined;
     if (saved) {
-      if (saved.loaded && saved.nextCursor && !saved.error) {
-        void drain(current, saved);
-      } else {
-        publish(saved);
-      }
+      publish(saved);
       return () => current.abort();
     }
     void drain(current, { ...empty, key });
@@ -226,11 +201,26 @@ export function useBookmarkFeed({
     [publish],
   );
 
+  const loadMore = useCallback(() => {
+    const current = controller.current;
+    const currentState = stateRef.current;
+    if (
+      enabled &&
+      currentState.loaded &&
+      currentState.nextCursor &&
+      current &&
+      !current.signal.aborted
+    ) {
+      void drain(current, currentState);
+    }
+  }, [enabled, drain]);
+
   return {
     ...(state.key === key
       ? state
       : (cacheVisited && changes.getSnapshot(scope)) || { ...empty, key, loading: enabled }),
     setOrder,
+    loadMore,
     retry: () => {
       const currentState = stateRef.current;
       const current = controller.current;

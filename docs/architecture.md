@@ -32,7 +32,7 @@ Drizzle schema 定义在 `src/worker/schema.ts`，完整结构由 `migrations/` 
 - **权限继承**：分类与书签均存储显式 `public`/`private`（数据库默认私有，新建遵循站点默认权限）。书签自身或任一祖先分类为 `private` 即视为私有，后代公开设置不可覆盖祖先私有。移动或删除私有祖先分类时，系统会固化受影响子项的私有权限。规则位于 `src/worker/visibility-rules.ts` 与 `src/worker/visibility.ts`。
 - **写入原子性**：常规书签增改复制、排序及标签合并/删除按操作走单次 D1 `batch` 原子提交。导入先由 `src/worker/transfer/plan.ts` 完成零 I/O 校验与冲突规划，再分批写入，不是整文件原子事务，失败时可能保留已提交批次；导出由 `src/worker/services/transfer-export.ts` 游标分页流式输出。
 - **同源图标代理**：书签与搜索引擎图标经签名接口 `GET /api/v1/icons/proxy` 抓取，签名绑定范围、目标与代理模板版本。公开图标允许浏览器与边缘缓存；私有图标需认证且禁止共享缓存；SVG 响应附加 sandbox CSP；前端对失败图标做有界内存缓存。
-- **首屏与分页**：首页默认落点为内置「常用」（无可见分类时落入未分类），由 `src/shared/navigation.ts` 统一解析 URL 与首屏范围，兼容旧入口 `/launch`（`mode=web`）和 `/workspace`（`mode=site`）。前台浏览/搜索用游标分页，后台表格用 `offset` 页码分页以展示总数。前端缓存按身份隔离，登出或会话失效时取消在途请求并清空。
+- **首屏与分页**：首页默认落点为内置「常用」（无可见分类时落入未分类），由 `src/shared/navigation.ts` 统一解析 URL 与首屏范围，兼容旧入口 `/launch`（`mode=web`）和 `/workspace`（`mode=site`）。前台浏览/搜索用游标分页，每次只取当前页并由用户继续加载；后台表格用 `offset` 页码分页以展示总数。前端公开 GET 合并请求并短暂内存缓存，访客可见数据限量写入 IndexedDB 供离线读取；身份切换隔离缓存，写入后清除读取缓存。Service Worker 缓存应用壳与带哈希静态资源，不缓存 API 或私有数据。
 
 ## 前端视觉与安全基线
 

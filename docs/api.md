@@ -6,7 +6,8 @@
 - **管理员认证**：除公开读取、公开图标代理与登录/登出外均需认证。
   - 浏览器：`HttpOnly; Path=/; SameSite=Lax` Cookie（HTTPS 下为 `__Host-nav_session; Secure`，本地 HTTP 为 `nav_session`），状态变更校验 `Origin` / `Sec-Fetch-Site` 同源 CSRF。
   - 自动化客户端：`Authorization: Bearer <ADMIN_PASSWORD>`。
-  - 会话最长 30 天；`SESSION_SECRET` 签名会话与图标 URL（未设时回退 `ADMIN_PASSWORD`，生产应分开配置）；未配置有效管理员密码时返回 500。
+  - 浏览器登录默认创建会话 Cookie，勾选记住设备后可选 7 或 30 天。`hono/jwt` 签名会话写入 D1，后台可查看设备并逐台撤销。Worker isolate 内最多缓存 30 秒校验结果，撤销可能延迟至缓存到期生效。浏览器的恢复会话功能可能恢复会话 Cookie，因此服务端同时设定 7 天上限。
+  - `SESSION_SECRET` 签名会话与图标 URL（未设时回退 `ADMIN_PASSWORD`，生产应分开配置）；未配置有效管理员密码时返回 500。
 - **限流**：登录与错误 Bearer 共享 `AUTH_RATE_LIMITER`（按站点、IP 与 Cloudflare 位置，每 60 秒最多 10 次失败，超限返回 `429 rate_limited` 与 `Retry-After`）。
 - **通用约束**：状态变更需 `Content-Type: application/json`（导入与空请求体除外）；除图标代理外响应头为 `Cache-Control: private, no-store`；仅接受无控制字符的 HTTP/HTTPS URL（≤2048 字符），标题 ≤200 字符，描述 ≤2000 字符。
 
@@ -26,7 +27,7 @@
 | 图标 | `GET /icons/proxy`                                                                                                 | 签名图标代理                               |
 | 分类 | `GET /categories`、`POST /categories`、`PUT /categories/:id`、`DELETE /categories/:id`、`POST /categories/reorder` | 分类维护与同层排序                         |
 | 标签 | `GET /tags`、`POST /tags`、`PUT /tags/:id`、`DELETE /tags/:id`、`POST /tags/:id/merge`                             | 标签维护与合并                             |
-| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`                                                            | 登录、登出与会话检查                       |
+| 认证 | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me`、`GET /auth/sessions`、`DELETE /auth/sessions/:id`         | 登录、登出、会话检查与设备撤销             |
 | 管理 | `GET /admin/stats`                                                                                                 | 管理统计                                   |
 | 设置 | `GET /settings/public`、`GET /settings`、`PUT /settings`                                                           | 公开/完整设置读写                          |
 | 传输 | `GET /transfer/export/prepare`、`GET /transfer/export`、`POST /transfer/import`                                    | 导入导出检查与执行                         |

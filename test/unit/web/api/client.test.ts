@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, api, invalidateApiRequests } from '@/api/client';
+import { invalidateApiReadCaches } from '@shared/api/client';
 
 class FakeXHR {
   static instances: FakeXHR[] = [];
@@ -49,6 +50,7 @@ class FakeXHR {
 afterEach(() => {
   FakeXHR.instances = [];
   invalidateApiRequests();
+  invalidateApiReadCaches();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
